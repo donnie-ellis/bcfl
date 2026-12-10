@@ -1,0 +1,41 @@
+name: Database
+
+on:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: database-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  database:
+    name: Test, lint, and advise
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.1.0
+
+      # Postgres only (no Auth/REST/Studio); replays every migration from
+      # scratch, so a broken migration chain fails here.
+      - name: Start database
+        id: db
+        run: supabase db start
+
+      - name: pgTAP tests
+        if: ${{ !cancelled() && steps.db.outcome == 'success' }}
+        run: supabase test db
+
+      - name: Lint (plpgsql_check)
+        if: ${{ !cancelled() && steps.db.outcome == 'success' }}
+        run: supabase db lint --level warning --fail-on error
+
+      # Prints security + performance WARNs for visibility; only ERRORs fail.
+      # Info-level findings (e.g. unused indexes) are meaningless on a fresh DB.
+      - name: Advisors
+        if: ${{ !cancelled() && steps.db.outcome == 'success' }}
+        run: supabase db advisors --level warn --fail-on error
