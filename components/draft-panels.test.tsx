@@ -42,7 +42,7 @@ describe('DraftStatus', () => {
     expect(screen.getByText('No players picked yet')).toBeInTheDocument();
   });
 
-  // Known bug: the badge renders the raw index (-1) instead of the
+  // Known bug (#43): the badge renders the raw index (-1) instead of the
   // 'No more picks' display value. Flip to it() once fixed.
   it.fails('says "No more picks" when the team has no picks left', () => {
     render(<DraftStatus draft={draft(0)} leagueSettings={leagueSettings} teams={teams} team={{ ...teams[0], id: 999 }} />);
@@ -105,7 +105,7 @@ describe('TeamNeeds', () => {
     expect(await screen.findByText('No players drafted yet')).toBeInTheDocument();
   });
 
-  // Known bug: flex slots have no cap, so every overflow player lands in the
+  // Known bug (#44): flex slots have no cap, so every overflow player lands in the
   // first flex slot (Q/W/R/T shows 4/1) and W/R stays empty. Flip to it()
   // once fixed.
   it.fails('spills overflow into the next flex slot once one is full', () => {

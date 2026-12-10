@@ -52,7 +52,7 @@ describe('GET /auth/confirm', () => {
       .toBe('http://localhost/?error=Link+expired');
   });
 
-  // Known bug: `next` is appended to origin unvalidated, so `@evil.test`
+  // Known bug (#42): `next` is appended to origin unvalidated, so `@evil.test`
   // turns the redirect into https://localhost@evil.test (an open redirect).
   // it.fails passes while the bug exists; flip to it() once fixed.
   it.fails('only redirects to same-origin paths', async () => {

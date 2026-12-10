@@ -33,7 +33,7 @@ describe('Draft Board', () => {
     expect(screen.getByRole('combobox')).toHaveTextContent('Round 2');
   });
 
-  // Known bug: the auto-scroll effect runs when the draft loads, but the
+  // Known bug (#45): the auto-scroll effect runs when the draft loads, but the
   // round cards (and their refs) only mount after picks/players/teams load,
   // so there's nothing to scroll to. Flip to it() once fixed.
   it.fails('scrolls to the current round on load', async () => {

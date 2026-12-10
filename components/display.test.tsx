@@ -115,7 +115,7 @@ describe('PlayerCard', () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
-  // Known bug: `player.full_name || 'NA'.split(' ')...` splits 'NA', not the
+  // Known bug (#46): `player.full_name || 'NA'.split(' ')...` splits 'NA', not the
   // name, so the fallback shows the whole name. Flip to it() once fixed.
   it.fails('shows initials in the avatar fallback', () => {
     render(<PlayerCard player={players[0]} isDrafted={false} onClick={vi.fn()} />);
