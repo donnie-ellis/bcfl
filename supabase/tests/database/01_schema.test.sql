@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(9);
+select plan(10);
 
 -- ============================================================
 -- RLS / policy coverage
@@ -18,6 +18,13 @@ select is_empty(
     $$ select tablename, policyname from pg_policies
        where schemaname = 'public' and (roles && array['anon', 'public']::name[]) $$,
     'no public-schema policy applies to anon or public'
+);
+
+select is_empty(
+    $$ select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = 'public' and c.relkind = 'v'
+         and not coalesce(c.reloptions @> array['security_invoker=true'], false) $$,
+    'every public view is security_invoker (respects RLS)'
 );
 
 select is_empty(

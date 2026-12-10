@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(22);
+select plan(23);
 
 -- ============================================================
 -- Fixtures (as postgres): one commissioner, two owners, three teams
@@ -55,6 +55,11 @@ select is(
     (select count(*)::int from public.teams where id in (9001, 9002, 9003)),
     3,
     'owner can read every team'
+);
+
+select isnt_empty(
+    $$ select 1 from public.players_with_adp where id = 99001 $$,
+    'owner can read players_with_adp'
 );
 
 select throws_ok(
@@ -201,7 +206,6 @@ select is_empty(
     'anon cannot read profiles (emails)'
 );
 
-select todo('#38: players_with_adp is a definer-rights view that bypasses RLS', 1);
 select is_empty(
     $$ select 1 from public.players_with_adp $$,
     'anon cannot read players_with_adp'
