@@ -23,22 +23,23 @@ import { useTheme } from 'next-themes'
 
 export default function Profile() {
   const { user } = useUser()
-  const [profile, setProfile] = useState<ProfileRow | null>(null)
+  const [loaded, setLoaded] = useState<{ userId: string; profile: ProfileRow | null } | null>(null)
   const [open, setOpen] = useState(false)
   const { theme, setTheme } = useTheme()
   const router = useRouter()
 
   useEffect(() => {
-    if (!user) {
-      setProfile(null)
-      return
-    }
+    if (!user) return
     const supabase = createClient()
     supabase.from('profiles').select('*').eq('id', user.id).single()
-      .then(({ data }) => setProfile(data))
+      .then(({ data }) => setLoaded({ userId: user.id, profile: data }))
   }, [user])
 
   if (!user) return null
+
+  // Only trust a profile fetched for the current user, so switching accounts
+  // never shows the previous user's name or avatar while the new one loads.
+  const profile = loaded?.userId === user.id ? loaded.profile : null
 
   const name = profile?.display_name || user.email || ''
 

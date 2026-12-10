@@ -21,7 +21,7 @@ const DraftSquare: React.FC<DraftSquareProps> = memo(({ pick, isCurrentPick, onS
 
   const actionsContent = onSquareHover ? onSquareHover(pick) : null;
 
-  const Square = () => (
+  const square = (
     <Card className={`relative w-full h-full ${isCurrentPick ? 'border-2 border-primary animate-pulse' : ''} hover:bg-muted`}>
       {actionsContent && (
         <div className="absolute top-1 right-1 rounded-full bg-muted/80 p-0.5 text-muted-foreground">
@@ -84,7 +84,7 @@ const DraftSquare: React.FC<DraftSquareProps> = memo(({ pick, isCurrentPick, onS
       <Popover>
         <PopoverTrigger asChild>
           <button type="button" className="block w-full h-full text-left">
-            <Square />
+            {square}
           </button>
         </PopoverTrigger>
         <PopoverContent side="right" align="start" className="w-64 sm:w-72">
@@ -94,7 +94,7 @@ const DraftSquare: React.FC<DraftSquareProps> = memo(({ pick, isCurrentPick, onS
     );
   }
 
-  return <Square />;
+  return square;
 });
 
 DraftSquare.displayName = 'DraftSquare';
