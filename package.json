@@ -44,7 +44,7 @@
     "jspdf": "^3.0.1",
     "jspdf-autotable": "^5.0.2",
     "lodash": "^4.17.21",
-    "lucide-react": "^0.396.0",
+    "lucide-react": "^1.81.0",
     "next": "^16.0.10",
     "next-themes": "^0.3.0",
     "react": "^19.2.3",
