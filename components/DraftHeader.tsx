@@ -27,9 +27,23 @@ interface DraftHeaderProps {
 
 const fetcher = (url: string) => fetch(url).then(res => res.json());
 
+const NavButton: React.FC<{ href: string; children: React.ReactNode }> = ({ href, children }) => {
+  const pathname = usePathname();
+  const isActive = pathname === href;
+  return (
+    <Button
+      asChild
+      variant={isActive ? "default" : "ghost"}
+      size="sm"
+      className="w-full justify-start"
+    >
+      <Link href={href}>{children}</Link>
+    </Button>
+  );
+};
+
 const DraftHeader: React.FC<DraftHeaderProps> = ({ league, draft, additionalContent }) => {
   const isLoading = !league || !draft;
-  const pathname = usePathname();
   const [isUpdatingADP, setIsUpdatingADP] = useState(false);
 
   const { data: isCommissionerData, error: isCommissionerError } = useSWR(
@@ -47,20 +61,6 @@ const DraftHeader: React.FC<DraftHeaderProps> = ({ league, draft, additionalCont
   const setTitle = (name: string | undefined) => {
     if (!name) return '';
     return name.endsWith('s') ? name + "'" : name + "'s";
-  };
-
-  const NavButton: React.FC<{ href: string; children: React.ReactNode }> = ({ href, children }) => {
-    const isActive = pathname === href;
-    return (
-      <Button
-        asChild
-        variant={isActive ? "default" : "ghost"}
-        size="sm"
-        className="w-full justify-start"
-      >
-        <Link href={href}>{children}</Link>
-      </Button>
-    );
   };
 
   const handleExport = async (type: 'csv' | 'pdf') => {

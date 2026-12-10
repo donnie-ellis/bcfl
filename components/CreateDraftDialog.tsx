@@ -1,5 +1,5 @@
 // ./components/CreateDraftDialog.tsx
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -20,15 +20,18 @@ interface CreateDraftDialogProps {
 const CreateDraftDialog: React.FC<CreateDraftDialogProps> = ({ leagueId, teams, onDraftCreated, leagueSettings }) => {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [draftName, setDraftName] = useState('');
-  const [orderedTeams, setOrderedTeams] = useState<Team[]>([]);
+  const [orderedTeams, setOrderedTeams] = useState<Team[]>(teams);
+  const [teamsForOrder, setTeamsForOrder] = useState(teams);
   const [isCreatingDraft, setIsCreatingDraft] = useState(false);
   const [importProgress, setImportProgress] = useState(0);
   const [adpProgress, setAdpProgress] = useState(0);
   const router = useRouter();
 
-  useEffect(() => {
+  // Start over from the new list whenever the parent passes different teams.
+  if (teams !== teamsForOrder) {
+    setTeamsForOrder(teams);
     setOrderedTeams(teams);
-  }, [teams]);
+  }
 
   const handleCreateDraft = async () => {
     if (!draftName.trim()) {
