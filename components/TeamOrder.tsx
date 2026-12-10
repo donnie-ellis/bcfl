@@ -26,11 +26,14 @@ const StrictModeDroppable = ({ children, ...props }: DroppableProps) => {
 };
 
 const TeamOrder: React.FC<TeamOrderProps> = ({ teams, onSubmit }) => {
-  const [orderedTeams, setOrderedTeams] = useState<Team[]>([]);
+  const [orderedTeams, setOrderedTeams] = useState<Team[]>(teams);
+  const [teamsForOrder, setTeamsForOrder] = useState(teams);
 
-  useEffect(() => {
+  // Start over from the new list whenever the parent passes different teams.
+  if (teams !== teamsForOrder) {
+    setTeamsForOrder(teams);
     setOrderedTeams(teams);
-  }, [teams]);
+  }
 
   const onDragEnd = (result: any) => {
     if (!result.destination) {

@@ -33,7 +33,7 @@ const DraftBoardPage: React.FC = () => {
 
   const [selectedPlayer, setSelectedPlayer] = useState<PlayerWithADP | null>(null);
   const [isSheetOpen, setIsSheetOpen] = useState(false);
-  const [currentPick, setCurrentPick] = useState<PickWithPlayerAndTeam | null>(null);
+  const [chosenPick, setChosenPick] = useState<PickWithPlayerAndTeam | null>(null);
   const [selectedRound, setSelectedRound] = useState<string>("1");
   const isMobile = useIsMobile();
 
@@ -53,32 +53,30 @@ const DraftBoardPage: React.FC = () => {
   );
   const roundRefs = useRef<(HTMLDivElement | null)[]>([]);
 
+  const currentRound = draftData?.current_pick
+    ? Math.ceil(draftData.current_pick / (draftData.total_picks / draftData.rounds))
+    : null;
+
+  // Jump the selector to the current round whenever the draft reloads; the
+  // user can still pick another round in between.
+  const [draftForRound, setDraftForRound] = useState<Draft | undefined>(undefined);
+  if (draftData !== draftForRound) {
+    setDraftForRound(draftData);
+    if (currentRound) setSelectedRound(currentRound.toString());
+  }
+
+  // A pick the commissioner chose to set only holds until the picks change.
+  const [picksForChosenPick, setPicksForChosenPick] = useState(picksData);
+  if (picksData !== picksForChosenPick) {
+    setPicksForChosenPick(picksData);
+    setChosenPick(null);
+  }
+
   useEffect(() => {
-    if (draftData && draftData.current_pick) {
-      const currentRound = Math.ceil(draftData.current_pick / (draftData.total_picks / draftData.rounds));
-      setSelectedRound(currentRound.toString());
-      if (!isMobile && roundRefs.current[currentRound - 1]) {
-        roundRefs.current[currentRound - 1]?.scrollIntoView({ behavior: 'smooth' });
-      }
+    if (currentRound && !isMobile && roundRefs.current[currentRound - 1]) {
+      roundRefs.current[currentRound - 1]?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [draftData, isMobile]);
-
-  const updatePicksAndDraft = useCallback(() => {
-    if (!draftData || !picksData || !players || !teams) return;
-
-    const updatedPicks: PickWithPlayerAndTeam[] = picksData.map(pick => ({
-      ...pick,
-      player: pick.player_id ? (pick.player ?? players.find(p => p.id === pick.player_id) ?? null) : null,
-      team: pick.team ?? teams.find(t => t.id === pick.team_id) ?? null
-    }));
-
-    const updatedCurrentPick = updatedPicks.find(p => !p.is_picked) || null;
-    setCurrentPick(updatedCurrentPick);
-
-    if (updatedCurrentPick && draftData.current_pick !== updatedCurrentPick.total_pick_number) {
-      mutateDraft({ ...draftData, current_pick: updatedCurrentPick.total_pick_number }, false);
-    }
-  }, [draftData, picksData, players, teams, mutateDraft]);
+  }, [currentRound, draftData, isMobile]);
 
   const notifyPickMade = useCallback((updatedPick: Pick) => {
     if (updatedPick.is_picked && updatedPick.player_id) {
@@ -169,10 +167,6 @@ const DraftBoardPage: React.FC = () => {
     };
   }, [refreshPicks]);
 
-  useEffect(() => {
-    updatePicksAndDraft();
-  }, [updatePicksAndDraft, picksData]);
-
   const setRoundRef = useCallback((el: HTMLDivElement | null, index: number) => {
     roundRefs.current[index] = el;
   }, []);
@@ -188,6 +182,16 @@ const DraftBoardPage: React.FC = () => {
     }
     return null;
   }, [draftData, picksData, players, teams]);
+
+  const nextOpenPick = memoizedDraft?.picks.find(p => !p.is_picked) ?? null;
+  const currentPick = chosenPick ?? nextOpenPick;
+
+  // Keep the cached draft's current_pick in step with the first open pick.
+  useEffect(() => {
+    if (draftData && nextOpenPick && draftData.current_pick !== nextOpenPick.total_pick_number) {
+      mutateDraft({ ...draftData, current_pick: nextOpenPick.total_pick_number }, false);
+    }
+  }, [draftData, nextOpenPick, mutateDraft]);
 
   const handleSquareHover = useCallback((pick: PickWithPlayerAndTeam) => {
     if (!isCommissioner?.isCommissioner) return null;
@@ -240,7 +244,7 @@ const DraftBoardPage: React.FC = () => {
         ) : (
           <PopoverClose asChild>
             <Button size="lg" onClick={() => {
-              setCurrentPick(pick);
+              setChosenPick(pick);
               setIsSheetOpen(true);
             }}>Set Pick</Button>
           </PopoverClose>

@@ -23,6 +23,10 @@ jobs:
 
       - run: npm ci
 
+      # ESLint flat config (eslint.config.mjs); errors fail, warnings don't.
+      - name: Lint
+        run: npm run lint
+
       # `next build` type-checks every .ts/.tsx in tsconfig, tests included,
       # so a type error here would also break the Vercel deploy.
       - name: Typecheck

@@ -110,6 +110,19 @@ describe('Profile', () => {
     expect(await screen.findByText('Z')).toBeInTheDocument();
   });
 
+  it("doesn't show the previous user's profile after switching accounts", async () => {
+    const sb = mockBrowserSupabase({ id: 'u1', email: 'alice@test.local' });
+    sb.respond('profiles', { data: { display_name: 'Alice', avatar_url: null } });
+    render(<Profile />);
+    expect(await screen.findByText('A')).toBeInTheDocument();
+
+    const onChange = sb.client.auth.onAuthStateChange.mock.calls[0][0];
+    act(() => onChange('SIGNED_IN', { user: { id: 'u2', email: 'bob@test.local' } }));
+
+    expect(screen.getByText('B')).toBeInTheDocument();
+    expect(screen.queryByText('A')).not.toBeInTheDocument();
+  });
+
   it('falls back to U with no name or email', async () => {
     mockBrowserSupabase({ id: 'u1' });
     render(<Profile />);
