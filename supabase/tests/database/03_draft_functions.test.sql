@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(26);
+select plan(28);
 
 -- ============================================================
 -- Fixtures (as postgres): one commissioner, two owners, three teams
@@ -46,8 +46,8 @@ create function pg_temp.pick_id(total_pick integer) returns integer language sql
     select id::int from public.picks where draft_id = pg_temp.draft_id() and total_pick_number = total_pick
 $$;
 
-create function pg_temp.submit(total_pick integer, player integer, picked_by uuid) returns jsonb language sql as $$
-    select public.submit_draft_pick(pg_temp.draft_id(), pg_temp.pick_id(total_pick), player, picked_by)
+create function pg_temp.submit(total_pick integer, player integer) returns jsonb language sql as $$
+    select public.submit_draft_pick(pg_temp.draft_id(), pg_temp.pick_id(total_pick), player)
 $$;
 
 -- ============================================================
@@ -110,10 +110,15 @@ select * from public.create_draft_with_picks((select id from public.leagues), 'T
 -- submit_draft_pick
 -- Order: 1 alice, 2 bob, 3 unowned, 4 unowned, 5 bob, 6 alice
 -- ============================================================
+select hasnt_function('public', 'submit_draft_pick', array['integer', 'integer', 'integer', 'uuid'],
+    'submit_draft_pick no longer takes a caller-supplied picked_by');
+select has_function('public', 'submit_draft_pick', array['integer', 'integer', 'integer'],
+    'submit_draft_pick takes (draft, pick, player)');
+
 select pg_temp.login_as('00000000-0000-0000-0000-00000000a001');
 
 select is(
-    pg_temp.submit(1, 99001, '00000000-0000-0000-0000-00000000a001') ->> 'success',
+    pg_temp.submit(1, 99001) ->> 'success',
     'true',
     'owner can make their own team''s pick'
 );
@@ -137,7 +142,7 @@ select is(
 );
 
 select matches(
-    pg_temp.submit(2, 99002, '00000000-0000-0000-0000-00000000a001') ->> 'message',
+    pg_temp.submit(2, 99002) ->> 'message',
     'Not authorized',
     'owner cannot make another team''s pick'
 );
@@ -151,7 +156,7 @@ select is(
 select pg_temp.login_as('00000000-0000-0000-0000-00000000b001');
 
 select is(
-    pg_temp.submit(2, 99001, '00000000-0000-0000-0000-00000000b001') ->> 'success',
+    pg_temp.submit(2, 99001) ->> 'success',
     'false',
     'a player already drafted cannot be drafted again'
 );
@@ -160,13 +165,13 @@ select is(
 select pg_temp.login_as('00000000-0000-0000-0000-00000000c001');
 
 select is(
-    pg_temp.submit(2, 99002, '00000000-0000-0000-0000-00000000c001') ->> 'success',
+    pg_temp.submit(2, 99002) ->> 'success',
     'true',
     'commissioner can pick on behalf of any team'
 );
 
 select is(
-    pg_temp.submit(4, 99004, '00000000-0000-0000-0000-00000000c001') ->> 'success',
+    pg_temp.submit(4, 99004) ->> 'success',
     'true',
     'commissioner can fill a future pick'
 );
@@ -177,7 +182,7 @@ select is(
     'filling a future pick does not move current_pick'
 );
 
-select pg_temp.submit(3, 99003, '00000000-0000-0000-0000-00000000c001');
+select pg_temp.submit(3, 99003);
 
 select is(
     (select current_pick from public.drafts where id = pg_temp.draft_id()),
@@ -185,11 +190,11 @@ select is(
     'current_pick skips over picks that were already filled'
 );
 
--- Alice makes pick 6 out of turn while claiming to be bob.
+-- Alice makes pick 6 out of turn. picked_by comes from the session, so
+-- there is no way to claim the pick was made by someone else.
 select pg_temp.login_as('00000000-0000-0000-0000-00000000a001');
-select pg_temp.submit(6, 99006, '00000000-0000-0000-0000-00000000b001');
+select pg_temp.submit(6, 99006);
 
-select todo('#35: submit_draft_pick trusts the caller-supplied p_picked_by', 1);
 select is(
     (select picked_by from public.picks where id = pg_temp.pick_id(6)),
     '00000000-0000-0000-0000-00000000a001'::uuid,
@@ -203,7 +208,7 @@ select is(
 );
 
 select pg_temp.login_as('00000000-0000-0000-0000-00000000b001');
-select pg_temp.submit(5, 99005, '00000000-0000-0000-0000-00000000b001');
+select pg_temp.submit(5, 99005);
 
 select results_eq(
     $$ select status::text, current_pick from public.drafts where id = pg_temp.draft_id() $$,
@@ -215,7 +220,7 @@ select pg_temp.login_as('00000000-0000-0000-0000-00000000a001');
 
 select todo('#36: submit_draft_pick allows overwriting a made pick', 1);
 select is(
-    pg_temp.submit(1, 99007, '00000000-0000-0000-0000-00000000a001') ->> 'success',
+    pg_temp.submit(1, 99007) ->> 'success',
     'false',
     'owner cannot overwrite a pick that has already been made'
 );

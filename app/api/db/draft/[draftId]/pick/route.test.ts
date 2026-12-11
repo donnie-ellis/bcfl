@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { mockServerSupabase, quietConsole, USER } from '@/test/route';
+import { mockServerSupabase, quietConsole } from '@/test/route';
 import { params, request } from '@/test/http';
 import { DELETE, GET, POST } from './route';
 import { PUT as setKeeper } from './setKeeper/route';
@@ -52,7 +52,7 @@ describe('POST /api/db/draft/[draftId]/pick', () => {
 
     expect(await res.json()).toEqual({ message: 'Pick submitted successfully', pick: { id: 1, player: { id: 2 } } });
     expect(sb.client.rpc).toHaveBeenCalledWith('submit_draft_pick', {
-      p_draft_id: 7, p_pick_id: 1, p_player_id: 2, p_picked_by: USER.id,
+      p_draft_id: 7, p_pick_id: 1, p_player_id: 2,
     });
     // Owners don't need the commissioner lookup.
     expect(sb.queries('profiles')).toHaveLength(0);
