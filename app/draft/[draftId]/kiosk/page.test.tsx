@@ -32,6 +32,15 @@ describe('Kiosk', () => {
     expect(screen.getByText('Remaining Picks')).toBeInTheDocument();
     expect(screen.getByText('Select a player to proceed')).toBeInTheDocument();
     expect(screen.getByText('bob@test.local')).toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: 'Loading draft' })).not.toBeInTheDocument();
+  });
+
+  it('shows a spinner instead of the layout until the draft loads (#48)', () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
+    renderWithSWR(<KioskPage />);
+
+    expect(screen.getByRole('status', { name: 'Loading draft' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Round/ })).not.toBeInTheDocument();
   });
 
   it('sends non-commissioners to the dashboard', async () => {
