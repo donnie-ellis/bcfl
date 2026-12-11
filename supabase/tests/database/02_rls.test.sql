@@ -222,25 +222,28 @@ select is_empty(
 );
 
 -- ============================================================
--- Anonymous (anon has table grants via Supabase default privileges, so
--- RLS is the only thing keeping rows out)
+-- Anonymous (anon holds no privileges in public, so every query is denied
+-- outright rather than filtered to no rows)
 -- ============================================================
 reset role;
 select set_config('request.jwt.claims', '', true);
 set local role anon;
 
-select is_empty(
+select throws_ok(
     $$ select 1 from public.teams $$,
+    '42501', null,
     'anon cannot read teams'
 );
 
-select is_empty(
+select throws_ok(
     $$ select 1 from public.profiles $$,
+    '42501', null,
     'anon cannot read profiles (emails)'
 );
 
-select is_empty(
+select throws_ok(
     $$ select 1 from public.players_with_adp $$,
+    '42501', null,
     'anon cannot read players_with_adp'
 );
 
