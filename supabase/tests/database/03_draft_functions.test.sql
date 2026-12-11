@@ -264,7 +264,6 @@ select is(
     'owner calling delete_draft does not delete picks'
 );
 
-select todo('#37: draft_players_write lets an owner''s delete_draft wipe draft_players', 1);
 select isnt_empty(
     $$ select 1 from public.draft_players where draft_id = pg_temp.draft_id() $$,
     'owner calling delete_draft does not clear draft_players'
