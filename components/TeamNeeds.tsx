@@ -69,6 +69,9 @@ const TeamNeeds: React.FC<TeamNeedsProps> = ({ leagueSettings, draft, teamId, te
 
       // Then, count the player for a flex position based on remaining eligible positions
       for (const flexNeed of needs.filter(need => need.isFlex)) {
+        // A full flex slot can't take more; overflow moves on to the next one (or the bench)
+        if (flexNeed.filled >= flexNeed.needed) continue;
+
         if (
           (flexNeed.position === 'W/R/T' && 
            (remainingEligiblePositions.includes('WR') || remainingEligiblePositions.includes('RB') || remainingEligiblePositions.includes('TE'))) ||

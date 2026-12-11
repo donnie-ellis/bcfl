@@ -105,10 +105,7 @@ describe('TeamNeeds', () => {
     expect(await screen.findByText('No players drafted yet')).toBeInTheDocument();
   });
 
-  // Known bug (#44): flex slots have no cap, so every overflow player lands in the
-  // first flex slot (Q/W/R/T shows 4/1) and W/R stays empty. Flip to it()
-  // once fixed.
-  it.fails('spills overflow into the next flex slot once one is full', () => {
+  it('spills overflow into the next flex slot once one is full (#44)', () => {
     const settings = {
       ...leagueSettings,
       roster_positions: [
