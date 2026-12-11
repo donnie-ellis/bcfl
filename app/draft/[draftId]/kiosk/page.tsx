@@ -176,6 +176,8 @@ const KioskPage: React.FC = () => {
           // re-fetch via the REST endpoint before notifying and use the
           // joined row it returns for that pick.
           const freshPicks = await mutatePicks();
+          // The draft row carries status (e.g. completed after the last pick).
+          mutateDraft();
           const joinedPick = freshPicks?.find(p => p.id === updatedPick.id) ?? updatedPick;
           notifyPickMade(joinedPick);
         }
@@ -192,7 +194,7 @@ const KioskPage: React.FC = () => {
     return () => {
       supabase.removeChannel(picksSubscription);
     };
-  }, [supabase, draftId, mutatePicks, notifyPickMade]);
+  }, [supabase, draftId, mutatePicks, mutateDraft, notifyPickMade]);
 
   useEffect(() => {
     updatePicksAndDraft();
@@ -231,10 +233,12 @@ const KioskPage: React.FC = () => {
         throw new Error('Failed to submit pick');
       }
 
-      // Batch the reset and SWR mutation
+      // Batch the reset and SWR mutation. Refetch the draft too: after the
+      // last pick its status becomes completed, which sends the kiosk to the board.
       unstable_batchedUpdates(() => {
         dispatch({ type: 'RESET_AFTER_PICK' });
         mutatePicks();
+        mutateDraft();
       });
     } catch (error) {
       console.error('Error submitting pick:', error);

@@ -134,6 +134,36 @@ describe('Kiosk', () => {
     await waitFor(() => expect(screen.getByText('Pick 2 of 6')).toBeInTheDocument());
   });
 
+  // #48: with the spinner now shown while there's no current pick, the kiosk has
+  // to learn the draft finished (status comes from the draft, not the picks).
+  it('heads to the board after making the final pick', async () => {
+    const user = userEvent.setup();
+    const { server } = draftApi({ made: 5 });
+    renderWithSWR(<KioskPage />);
+    await screen.findByText(/draft summary/);
+
+    // The server marks the draft completed with the last pick, as submit_draft_pick does.
+    server.draftOverrides = { status: 'completed', current_pick: 7 };
+    await user.click(listPlayer('CeeDee Lamb'));
+    await user.click(screen.getByRole('button', { name: 'Draft CeeDee Lamb' }));
+
+    expect(await screen.findByText('Draft Completed')).toBeInTheDocument();
+    await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith('/draft/7/board'));
+  });
+
+  it('heads to the board when another screen makes the final pick', async () => {
+    const { server } = draftApi({ made: 5 });
+    renderWithSWR(<KioskPage />);
+    await screen.findByText(/draft summary/);
+
+    server.made = 6;
+    server.draftOverrides = { status: 'completed', current_pick: 7 };
+    await realtimePick(sb, { id: 106, is_picked: true });
+
+    expect(await screen.findByText('Draft Completed')).toBeInTheDocument();
+    await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith('/draft/7/board'));
+  });
+
   it('heads to the board when the draft is complete', async () => {
     draftApi({ made: 6, overrides: { '/api/db/draft/7': { ...draft(6), status: 'completed', current_pick: 7 } } });
     renderWithSWR(<KioskPage />);
