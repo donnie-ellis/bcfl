@@ -48,3 +48,30 @@ export function adpUrl({ scoringType, numTeams }: AdpRequest, year: number): str
   url.searchParams.set('position', 'all');
   return url.toString();
 }
+
+/**
+ * A PostgREST filter value for an ilike "contains `text`" match. ilike
+ * wildcards in `text` are escaped so they match literally, then the value is
+ * double-quoted so PostgREST reserved characters (`,.:()`) stay part of it.
+ * PostgREST also reads `*` as a wildcard and has no escape for it.
+ */
+function containsFilterValue(text: string): string {
+  const likePattern = `%${text.replace(/[\\%_]/g, '\\$&')}%`;
+  return `"${likePattern.replace(/[\\"]/g, '\\$&')}"`;
+}
+
+/**
+ * The `.or()` filter for players whose full name contains an ADP player's
+ * name, or whose first or last name contains its first or last word. ADP names
+ * come from an external API, so every value is escaped.
+ */
+export function playerNameFilter(name: string): string {
+  const words = name.split(' ');
+  const firstWord = words[0];
+  const lastWord = words[words.length - 1];
+  return [
+    `full_name.ilike.${containsFilterValue(name)}`,
+    `first_name.ilike.${containsFilterValue(firstWord)}`,
+    `last_name.ilike.${containsFilterValue(lastWord)}`,
+  ].join(',');
+}
