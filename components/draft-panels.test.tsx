@@ -42,9 +42,7 @@ describe('DraftStatus', () => {
     expect(screen.getByText('No players picked yet')).toBeInTheDocument();
   });
 
-  // Known bug (#43): the badge renders the raw index (-1) instead of the
-  // 'No more picks' display value. Flip to it() once fixed.
-  it.fails('says "No more picks" when the team has no picks left', () => {
+  it('says "No more picks" when the team has no picks left (#43)', () => {
     render(<DraftStatus draft={draft(0)} leagueSettings={leagueSettings} teams={teams} team={{ ...teams[0], id: 999 }} />);
     expect(screen.getByText('No more picks')).toBeInTheDocument();
   });

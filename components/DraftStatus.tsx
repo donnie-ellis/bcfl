@@ -120,7 +120,7 @@ const DraftStatus: React.FC<DraftStatusProps> = ({ draft, leagueSettings, teams,
                 <Badge className='cursor-default' variant={'success'}>On the clock</Badge>
                 : picksUntilNextTeamPickDisplay === 1 ?
                 <Badge className="cursor-default" variant={'warn'}>On deck</Badge>
-                : <Badge className="cursor-default" variant={'default'}>{picksUntilNextTeamPick}</Badge>
+                : <Badge className="cursor-default" variant={'default'}>{picksUntilNextTeamPickDisplay}</Badge>
               }
             </div>
           </div>
