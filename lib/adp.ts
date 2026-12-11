@@ -1,19 +1,27 @@
 // ./lib/adp.ts
 
-// The only scoring types the app sends (see CreateDraftDialog and DraftHeader).
-const SCORING_TYPES = ['standard', 'ppr'] as const;
 const MIN_TEAMS = 1;
 const MAX_TEAMS = 32;
 
-export type AdpScoringType = (typeof SCORING_TYPES)[number];
+// The only scoring types the app sends (see CreateDraftDialog and DraftHeader).
+export type AdpScoringType = 'standard' | 'ppr';
 
 export interface AdpRequest {
   scoringType: AdpScoringType;
   numTeams: number;
 }
 
-function isScoringType(value: unknown): value is AdpScoringType {
-  return SCORING_TYPES.some(type => type === value);
+// Returns a string constant rather than `value` itself, so nothing from the
+// request body is copied into the upstream URL path.
+function toScoringType(value: unknown): AdpScoringType | null {
+  switch (value) {
+    case 'standard':
+      return 'standard';
+    case 'ppr':
+      return 'ppr';
+    default:
+      return null;
+  }
 }
 
 /**
@@ -23,8 +31,9 @@ function isScoringType(value: unknown): value is AdpScoringType {
 export function parseAdpRequest(body: unknown): AdpRequest | null {
   if (!body || typeof body !== 'object') return null;
 
-  const { scoringType, numTeams } = body as Record<string, unknown>;
-  if (!isScoringType(scoringType)) return null;
+  const { scoringType: rawScoringType, numTeams } = body as Record<string, unknown>;
+  const scoringType = toScoringType(rawScoringType);
+  if (!scoringType) return null;
   if (typeof numTeams !== 'number' || !Number.isInteger(numTeams)) return null;
   if (numTeams < MIN_TEAMS || numTeams > MAX_TEAMS) return null;
 
