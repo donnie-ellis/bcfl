@@ -7,7 +7,8 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn() }));
 vi.mock('uuid', () => ({ v4: () => 'adp-job' }));
 
 const ctx = params({ draftId: '7' });
-const post = () => POST(request('/api/db/draft/7/players/adp', { method: 'POST', body: { scoringType: 'ppr', numTeams: 10 } }), ctx);
+const post = (body: object = { scoringType: 'ppr', numTeams: 10 }) =>
+  POST(request('/api/db/draft/7/players/adp', { method: 'POST', body }), ctx);
 
 const adpFeed = (players: object[]) =>
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ players }))));
@@ -31,6 +32,24 @@ describe('POST /api/db/draft/[draftId]/players/adp', () => {
   it('403s for non-commissioners', async () => {
     mockServerSupabase().asCommissioner(false);
     expect((await post()).status).toBe(403);
+  });
+
+  it.each([
+    ['an unknown scoringType', { scoringType: 'half-ppr', numTeams: 10 }],
+    ['a path in scoringType', { scoringType: '../../admin', numTeams: 10 }],
+    ['a non-integer numTeams', { scoringType: 'ppr', numTeams: '10&position=QB' }],
+    ['an out-of-range numTeams', { scoringType: 'ppr', numTeams: 0 }],
+  ])('400s without calling the ADP API for %s', async (_, body) => {
+    const sb = mockServerSupabase();
+    sb.asCommissioner();
+    vi.stubGlobal('fetch', vi.fn());
+
+    const res = await post(body);
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Invalid scoringType or numTeams' });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(sb.queries('import_jobs')).toEqual([]);
   });
 
   it('fetches ADP for this season and upserts the exact name+team match', async () => {
