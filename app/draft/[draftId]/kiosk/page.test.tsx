@@ -90,6 +90,17 @@ describe('Kiosk', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to submit pick. Please try again.'));
   });
 
+  it('tells the user when the player was already drafted (#27)', async () => {
+    const user = userEvent.setup();
+    draftApi({ overrides: { 'POST /api/db/draft/7/pick': { status: 409, body: { error: 'That player has already been drafted.' } } } });
+    renderWithSWR(<KioskPage />);
+    await ready();
+
+    await user.click(listPlayer('Bijan Robinson'));
+    await user.click(screen.getByRole('button', { name: 'Draft Bijan Robinson' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('That player has already been drafted.'));
+  });
+
   it('announces realtime picks using the joined pick row', async () => {
     const { server } = draftApi();
     renderWithSWR(<KioskPage />);

@@ -45,7 +45,7 @@ describe('POST /api/db/draft/[draftId]/pick', () => {
 
   it("lets a team owner make their team's pick", async () => {
     const sb = mockServerSupabase();
-    sb.respond('picks', { data: { id: 1, team_id: 10 } }, { data: { id: 1, player: { id: 2 } } });
+    sb.respond('picks', { data: { id: 1, team_id: 10 } }, { data: null }, { data: { id: 1, player: { id: 2 } } });
     sb.respond('team_members', { data: { id: 99 } });
 
     const res = await post({ pickId: 1, playerId: 2 });
@@ -91,9 +91,44 @@ describe('POST /api/db/draft/[draftId]/pick', () => {
 
   it('500s when re-reading the pick fails', async () => {
     const sb = mockServerSupabase();
+    sb.respond('picks', { data: { id: 1, team_id: 10 } }, { data: null }, { error: { message: 'boom' } });
+    sb.respond('team_members', { data: { id: 99 } });
+    expect((await post({ pickId: 1, playerId: 2 })).status).toBe(500);
+  });
+
+  it('409s without calling the RPC when the player is already drafted (#27)', async () => {
+    const sb = mockServerSupabase();
+    sb.respond('picks', { data: { id: 1, team_id: 10 } }, { data: { id: 3 } });
+    sb.respond('team_members', { data: { id: 99 } });
+
+    const res = await post({ pickId: 1, playerId: 2 });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'That player has already been drafted.' });
+    expect(sb.queries('picks')[1]).toEqual(expect.arrayContaining([
+      ['eq', ['draft_id', 7]],
+      ['eq', ['player_id', 2]],
+    ]));
+    expect(sb.client.rpc).not.toHaveBeenCalled();
+  });
+
+  it('500s when the already-drafted lookup fails', async () => {
+    const sb = mockServerSupabase();
     sb.respond('picks', { data: { id: 1, team_id: 10 } }, { error: { message: 'boom' } });
     sb.respond('team_members', { data: { id: 99 } });
     expect((await post({ pickId: 1, playerId: 2 })).status).toBe(500);
+  });
+
+  it('409s when the RPC reports the pick was not made (#27)', async () => {
+    const sb = mockServerSupabase();
+    sb.respond('picks', { data: { id: 1, team_id: 10 } });
+    sb.respond('team_members', { data: { id: 99 } });
+    sb.respondRpc('submit_draft_pick', { data: { success: false, message: 'Failed to submit pick: duplicate key' } });
+
+    const res = await post({ pickId: 1, playerId: 2 });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'Failed to submit pick', details: 'Failed to submit pick: duplicate key' });
   });
 });
 

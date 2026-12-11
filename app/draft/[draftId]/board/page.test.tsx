@@ -159,6 +159,22 @@ describe('Draft Board', () => {
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to set pick. Please try again.'));
       expect(screen.getByRole('dialog')).toBeInTheDocument();
     });
+
+    it('tells the commissioner when the player was already drafted (#27)', async () => {
+      const user = userEvent.setup();
+      draftApi({ overrides: { 'POST /api/db/draft/7/pick': { status: 409, body: { error: 'That player has already been drafted.' } } } });
+      renderWithSWR(<DraftBoardPage />);
+      await ready();
+
+      await user.click(square(5));
+      await user.click(await screen.findByRole('button', { name: 'Set Pick' }));
+      const sheet = await screen.findByRole('dialog');
+      await user.click(await within(sheet).findByText('CeeDee Lamb', { selector: 'p.font-semibold' }));
+      await user.click(within(sheet).getByRole('button', { name: 'Draft CeeDee Lamb' }));
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('That player has already been drafted.'));
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
   });
 
   it('announces realtime picks and catches up after the tab was hidden', async () => {

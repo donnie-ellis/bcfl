@@ -13,6 +13,7 @@ import { League, Draft, LeagueSettings, Player, Team, Pick, PlayerWithADP, Enhan
 import { PickWithPlayerAndTeam } from '@/lib/types/pick.types';
 import SubmitPickButton from '@/components/SubmitPicksButton';
 import { toast } from "sonner";
+import { responseErrorMessage } from '@/lib/responseError';
 import DraftHeader from '@/components/DraftHeader';
 import useSWR from 'swr';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -318,7 +319,9 @@ const DraftPage: React.FC = () => {
       });
 
       if (!response.ok) {
-        throw new Error('Failed to submit pick');
+        toast.error(await responseErrorMessage(response, "Failed to submit pick. Please try again."));
+        dispatch({ type: 'SET_IS_PICK_SUBMITTING', payload: false });
+        return;
       }
 
       // Fetch latest data
