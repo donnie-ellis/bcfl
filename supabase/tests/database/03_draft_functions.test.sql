@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(28);
+select plan(31);
 
 -- ============================================================
 -- Fixtures (as postgres): one commissioner, two owners, three teams
@@ -218,12 +218,34 @@ select results_eq(
 
 select pg_temp.login_as('00000000-0000-0000-0000-00000000a001');
 
-select todo('#36: submit_draft_pick allows overwriting a made pick', 1);
 select is(
     pg_temp.submit(1, 99007) ->> 'success',
     'false',
     'owner cannot overwrite a pick that has already been made'
 );
+
+select is(
+    (select player_id from public.picks where id = pg_temp.pick_id(1)),
+    99001,
+    'a rejected overwrite keeps the original player on the pick'
+);
+
+select is_empty(
+    $$ select 1 from public.draft_players
+       where draft_id = pg_temp.draft_id() and player_id = 99007 and is_picked $$,
+    'a rejected overwrite does not mark the new player drafted'
+);
+
+-- Corrections go through clearing the pick first (the board's Delete Pick).
+select pg_temp.login_as('00000000-0000-0000-0000-00000000c001');
+
+select matches(
+    pg_temp.submit(1, 99007) ->> 'message',
+    'already been made',
+    'commissioner cannot overwrite a made pick either'
+);
+
+select pg_temp.login_as('00000000-0000-0000-0000-00000000a001');
 
 -- ============================================================
 -- delete_draft
