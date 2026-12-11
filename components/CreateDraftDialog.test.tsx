@@ -71,15 +71,37 @@ describe('CreateDraftDialog', () => {
     await tick(2000);
     expect(toast.success).toHaveBeenCalledWith('Importing players completed. Imported 3000 players.', { id: 'toast-id' });
 
-    await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith('/draft/42'));
-    expect(onDraftCreated).toHaveBeenCalledWith([{ id: 42 }]);
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/players/adp'))).toBe(true));
     const adpBody = JSON.parse(fetchMock.mock.calls.find(([u]) => String(u).endsWith('/players/adp'))![1]!.body as string);
     expect(adpBody).toEqual({ leagueId: 1, scoringType: 'ppr', numTeams: 3 });
+    // The draft only opens once ADP is done.
+    expect(navigation.router.push).not.toHaveBeenCalled();
 
     await tick(2000);
     expect(toast.loading).toHaveBeenCalledWith('Updating ADP... 40%', { id: 'toast-id' });
     await tick(2000);
     expect(toast.success).toHaveBeenCalledWith('ADP update completed', { id: 'toast-id' });
+
+    await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith('/draft/42'));
+    expect(onDraftCreated).toHaveBeenCalledWith([{ id: 42 }]);
+  });
+
+  it.each([
+    ['ADP completes', {}],
+    ['the ADP job fails', { '/api/db/importJob/adp': { status: 'error' } }],
+    ['the ADP job cannot start', { 'POST /api/db/draft/42/players/adp': { status: 500, body: {} } }],
+  ])('finalizes exactly once when %s (#47)', async (_label, overrides) => {
+    happyPath(overrides);
+    const { user, onDraftCreated } = await open();
+    await createDraft(user);
+
+    await tick(10000);
+    await waitFor(() => expect(navigation.router.push).toHaveBeenCalled());
+    await tick(10000);
+
+    expect(navigation.router.push).toHaveBeenCalledTimes(1);
+    expect(onDraftCreated).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(toast.success).mock.calls.filter(([m]) => String(m).startsWith('Draft creation completed'))).toHaveLength(1);
   });
 
   it('defaults to 15 rounds and standard scoring without settings, proceeding without ADP', async () => {
@@ -137,7 +159,8 @@ describe('CreateDraftDialog', () => {
     happyPath({ '/api/db/league/1/drafts': { status: 500, body: {} } });
     const { user, onDraftCreated } = await open();
     await createDraft(user);
-    await tick(4000);
+    // Import and ADP each take two polls before the draft is finalized.
+    await tick(8000);
     await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith('/draft/42'));
     expect(onDraftCreated).not.toHaveBeenCalled();
   });
@@ -147,7 +170,8 @@ describe('CreateDraftDialog', () => {
     vi.mocked(navigation.router.push).mockImplementationOnce(() => { throw new Error('nav'); });
     const { user } = await open();
     await createDraft(user);
-    await tick(4000);
+    // Import and ADP each take two polls before the draft is finalized.
+    await tick(8000);
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Error occurred while finalizing draft. Please check the dashboard.', { id: 'toast-id' }));
   });
 
