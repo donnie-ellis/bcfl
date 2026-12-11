@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(23);
+select plan(29);
 
 -- ============================================================
 -- Fixtures (as postgres): one commissioner, two owners, three teams
@@ -37,6 +37,8 @@ insert into public.picks (id, draft_id, team_id, pick_number, round_number, tota
     (7001, 8001, 9001, 1, 1, 1),
     (7002, 8001, 9002, 2, 1, 2),
     (7003, 8001, 9003, 3, 1, 3);
+
+insert into public.draft_players (draft_id, player_id, is_picked) values (8001, 99001, false);
 
 create function pg_temp.login_as(uid uuid) returns void language plpgsql as $$
 begin
@@ -151,11 +153,24 @@ select throws_ok(
     'owner cannot insert picks'
 );
 
-select todo('#37: draft_players_write allows any authenticated user', 1);
+-- draft_players: owner picks go through submit_draft_pick, never direct writes
 select throws_ok(
     $$ insert into public.draft_players (draft_id, player_id, is_picked) values (8001, 99002, true) $$,
     '42501', null,
     'owner cannot mark a player drafted directly in draft_players'
+);
+
+update public.draft_players set is_picked = true where draft_id = 8001 and player_id = 99001;
+select is(
+    (select is_picked from public.draft_players where draft_id = 8001 and player_id = 99001),
+    false,
+    'owner cannot update draft_players'
+);
+
+delete from public.draft_players where draft_id = 8001 and player_id = 99001;
+select isnt_empty(
+    $$ select 1 from public.draft_players where draft_id = 8001 and player_id = 99001 $$,
+    'owner cannot delete draft_players'
 );
 
 -- ============================================================
@@ -188,27 +203,54 @@ select is(
     'commissioner can update any team''s pick'
 );
 
+select lives_ok(
+    $$ insert into public.draft_players (draft_id, player_id, is_picked) values (8001, 99002, true) $$,
+    'commissioner can insert draft_players'
+);
+
+update public.draft_players set is_picked = true where draft_id = 8001 and player_id = 99001;
+select is(
+    (select is_picked from public.draft_players where draft_id = 8001 and player_id = 99001),
+    true,
+    'commissioner can update draft_players'
+);
+
+delete from public.draft_players where draft_id = 8001 and player_id = 99002;
+select is_empty(
+    $$ select 1 from public.draft_players where draft_id = 8001 and player_id = 99002 $$,
+    'commissioner can delete draft_players'
+);
+
 -- ============================================================
--- Anonymous (anon has table grants via Supabase default privileges, so
--- RLS is the only thing keeping rows out)
+-- Anonymous (anon holds no privileges in public, so every query is denied
+-- outright rather than filtered to no rows)
 -- ============================================================
 reset role;
 select set_config('request.jwt.claims', '', true);
 set local role anon;
 
-select is_empty(
+select throws_ok(
     $$ select 1 from public.teams $$,
+    '42501', null,
     'anon cannot read teams'
 );
 
-select is_empty(
+select throws_ok(
     $$ select 1 from public.profiles $$,
+    '42501', null,
     'anon cannot read profiles (emails)'
 );
 
-select is_empty(
+select throws_ok(
     $$ select 1 from public.players_with_adp $$,
+    '42501', null,
     'anon cannot read players_with_adp'
+);
+
+select throws_ok(
+    $$ insert into public.draft_players (draft_id, player_id, is_picked) values (8001, 99002, true) $$,
+    '42501', null,
+    'anon cannot write draft_players'
 );
 
 select * from finish();

@@ -83,8 +83,7 @@ export async function POST(
     const { error } = await supabase.rpc('submit_draft_pick', {
       p_draft_id: parseInt(draftId),
       p_pick_id: pickId,
-      p_player_id: playerId,
-      p_picked_by: user.id
+      p_player_id: playerId
     });
 
     if (error) throw error;
