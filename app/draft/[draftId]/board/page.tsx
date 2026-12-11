@@ -72,12 +72,6 @@ const DraftBoardPage: React.FC = () => {
     setChosenPick(null);
   }
 
-  useEffect(() => {
-    if (currentRound && !isMobile && roundRefs.current[currentRound - 1]) {
-      roundRefs.current[currentRound - 1]?.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [currentRound, draftData, isMobile]);
-
   const notifyPickMade = useCallback((updatedPick: Pick) => {
     if (updatedPick.is_picked && updatedPick.player_id) {
       const player = updatedPick.player ?? players?.find(p => p.id === updatedPick.player_id);
@@ -192,6 +186,15 @@ const DraftBoardPage: React.FC = () => {
       mutateDraft({ ...draftData, current_pick: nextOpenPick.total_pick_number }, false);
     }
   }, [draftData, nextOpenPick, mutateDraft]);
+
+  // The round cards only mount once everything below has loaded, so scroll
+  // then, and again whenever the draft reloads.
+  const isBoardLoaded = Boolean(memoizedDraft && league && leagueSettings && isCommissioner && teams && players);
+  useEffect(() => {
+    if (isBoardLoaded && currentRound && !isMobile && roundRefs.current[currentRound - 1]) {
+      roundRefs.current[currentRound - 1]?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [isBoardLoaded, currentRound, draftData, isMobile]);
 
   const handleSquareHover = useCallback((pick: PickWithPlayerAndTeam) => {
     if (!isCommissioner?.isCommissioner) return null;
