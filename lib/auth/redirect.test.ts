@@ -20,6 +20,14 @@ describe('safeNextPath', () => {
     ['an absolute URL', 'https://evil.test/dashboard'],
     ['a javascript: URL', 'javascript:alert(1)'],
     ['a relative path', 'dashboard'],
+    // new URL() throws on these: a protocol-relative URL with no valid host.
+    ['an unparseable protocol-relative URL', '//'],
+    ['an unparseable backslash URL', '/\\'],
+    ['a protocol-relative URL with an empty port', '//:'],
+    // Same-origin, but dot segments normalise the path to //evil.test, which
+    // a relative redirect would treat as another host.
+    ['a path that normalises to //host', '/.//evil.test/x'],
+    ['a path that climbs to //host', '/x/..//evil.test'],
   ])('rejects %s', (_label, next) => {
     expect(safeNextPath(next, origin)).toBe('/dashboard');
   });

@@ -60,6 +60,15 @@ describe('GET /auth/confirm', () => {
     expect(target.host).toBe('localhost');
   });
 
+  it('still signs in and goes to /dashboard when next cannot be parsed', async () => {
+    const sb = mockServerSupabase(null);
+
+    const res = await GET(request('/auth/confirm?code=abc&next=//'));
+
+    expect(sb.client.auth.exchangeCodeForSession).toHaveBeenCalledWith('abc');
+    expect(location(res)).toBe('http://localhost/dashboard');
+  });
+
   it('sends an off-site next to /dashboard after a token_hash sign-in', async () => {
     mockServerSupabase(null);
     expect(location(await GET(request('/auth/confirm?token_hash=th&type=magiclink&next=//evil.test'))))
