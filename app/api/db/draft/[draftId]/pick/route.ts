@@ -79,8 +79,23 @@ export async function POST(
       return NextResponse.json({ error: 'Unauthorized to make this pick' }, { status: 403 });
     }
 
+    // A player can only be on one pick per draft. Check up front so the
+    // caller gets a clear message instead of a unique-constraint failure.
+    const { data: existingPick, error: existingPickError } = await supabase
+      .from('picks')
+      .select('id')
+      .eq('draft_id', parseInt(draftId))
+      .eq('player_id', playerId)
+      .maybeSingle();
+
+    if (existingPickError) throw existingPickError;
+
+    if (existingPick) {
+      return NextResponse.json({ error: 'That player has already been drafted.' }, { status: 409 });
+    }
+
     // Call the submit_draft_pick function
-    const { error } = await supabase.rpc('submit_draft_pick', {
+    const { data: result, error } = await supabase.rpc('submit_draft_pick', {
       p_draft_id: parseInt(draftId),
       p_pick_id: pickId,
       p_player_id: playerId,
@@ -88,6 +103,13 @@ export async function POST(
     });
 
     if (error) throw error;
+
+    // submit_draft_pick catches its own exceptions and reports them as
+    // { success: false, message } rather than raising.
+    const rpcResult = result as { success?: boolean; message?: string } | null;
+    if (rpcResult?.success === false) {
+      return NextResponse.json({ error: 'Failed to submit pick', details: rpcResult.message }, { status: 409 });
+    }
 
     // Fetch the updated pick data
     const { data: updatedPick, error: updatedPickError } = await supabase

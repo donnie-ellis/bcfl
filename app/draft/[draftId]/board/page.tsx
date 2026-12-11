@@ -10,6 +10,7 @@ import DraftHeader from '@/components/DraftHeader';
 import RoundSquares from '@/components/RoundSquares';
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
+import { responseErrorMessage } from '@/lib/responseError';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -288,7 +289,8 @@ const DraftBoardPage: React.FC = () => {
         }),
       });
       if (!response.ok) {
-        throw new Error('Failed to set pick');
+        toast.error(await responseErrorMessage(response, "Failed to set pick. Please try again."));
+        return;
       }
       setIsSheetOpen(false);
       setSelectedPlayer(null);

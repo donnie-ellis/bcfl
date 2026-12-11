@@ -75,6 +75,19 @@ describe('Draft Central', () => {
     expect(screen.getAllByRole('button', { name: 'Draft Bijan Robinson' })[0]).toBeEnabled();
   });
 
+  it('tells the user when the player was already drafted (#27)', async () => {
+    const user = userEvent.setup();
+    draftApi({ overrides: { 'POST /api/db/draft/7/pick': { status: 409, body: { error: 'That player has already been drafted.' } } } });
+    renderWithSWR(<DraftPage />);
+    await ready();
+
+    await user.click(desktopPlayer('Bijan Robinson'));
+    await user.click(screen.getAllByRole('button', { name: 'Draft Bijan Robinson' })[0]);
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('That player has already been drafted.'));
+    expect(screen.getAllByRole('button', { name: 'Draft Bijan Robinson' })[0]).toBeEnabled();
+  });
+
   it('announces picks that arrive over realtime and ignores non-pick updates', async () => {
     const { server, fetchMock } = draftApi();
     renderWithSWR(<DraftPage />);

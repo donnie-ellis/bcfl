@@ -10,6 +10,7 @@ import { Pick, Player, Team } from '@/lib/types/';
 import { PickWithPlayerAndTeam } from '@/lib/types/pick.types';
 import RoundSquares from '@/components/RoundSquares';
 import { toast } from "sonner";
+import { responseErrorMessage } from '@/lib/responseError';
 import DraftedPlayers from '@/components/DraftedPlayers';
 import DraftHeader from '@/components/DraftHeader';
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -228,7 +229,9 @@ const KioskPage: React.FC = () => {
       });
       
       if (!response.ok) {
-        throw new Error('Failed to submit pick');
+        toast.error(await responseErrorMessage(response, "Failed to submit pick. Please try again."));
+        dispatch({ type: 'SET_IS_PICK_SUBMITTING', payload: false });
+        return;
       }
 
       // Batch the reset and SWR mutation
