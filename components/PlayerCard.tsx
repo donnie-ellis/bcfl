@@ -63,7 +63,7 @@ const PlayerCard: React.FC<PlayerCardProps> = ({ player, isDrafted, onClick, fad
             <CardContent className={cn("p-3 flex items-center space-x-3", flat && "p-0")}>
               <Avatar className="h-12 w-12 rounded">
                 <AvatarImage src={player.headshot_url as string} alt={player.full_name || 'N/A'} />
-                <AvatarFallback>{player.full_name || 'NA'.split(' ').map(n => n[0]).join('')}</AvatarFallback>
+                <AvatarFallback>{(player.full_name || 'NA').split(' ').map(n => n[0]).join('')}</AvatarFallback>
               </Avatar>
               <div className="grow">
                 <p className="font-semibold">{player.full_name}</p>
