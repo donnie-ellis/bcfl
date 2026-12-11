@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { v4 as uuidv4 } from 'uuid';
 import { createClient } from '@/lib/supabase/server';
 import { isCommissioner } from '@/lib/auth/authz';
-import { adpUrl, parseAdpRequest } from '@/lib/adp';
+import { adpUrl, parseAdpRequest, playerNameFilter } from '@/lib/adp';
 
 // POST
 export async function POST(
@@ -59,7 +59,7 @@ export async function POST(
       const { data: players, error: playerError } = await supabase
         .from('players')
         .select('id, full_name, first_name, last_name, position, team')
-        .or(`full_name.ilike.%${player.name}%,first_name.ilike.%${player.name.split(' ')[0]}%,last_name.ilike.%${player.name.split(' ').slice(-1)[0]}%`)
+        .or(playerNameFilter(player.name))
         .eq('position', player.position);
 
       if (playerError) throw playerError;

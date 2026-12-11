@@ -131,6 +131,19 @@ describe('POST /api/db/draft/[draftId]/players/adp', () => {
     expect(console.error).toHaveBeenCalledWith('Error upserting ADP data:', { message: 'fk' });
   });
 
+  it('quotes reserved characters in ADP names in the player search filter', async () => {
+    const sb = mockServerSupabase();
+    sb.asCommissioner();
+    adpFeed([{ player_id: 1, name: 'Amon-Ra St. Brown,id.gt.0', position: 'WR', team: 'DET', adp: 8, adp_formatted: '1.08' }]);
+    sb.respond('players', { data: [] });
+
+    await post();
+
+    expect(sb.queries('players')[0]).toContainEqual(['or', [
+      'full_name.ilike."%Amon-Ra St. Brown,id.gt.0%",first_name.ilike."%Amon-Ra%",last_name.ilike."%Brown,id.gt.0%"',
+    ]]);
+  });
+
   it('500s when the ADP feed is down', async () => {
     mockServerSupabase().asCommissioner();
     vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 502, statusText: 'Bad Gateway' })));
