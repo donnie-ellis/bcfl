@@ -189,44 +189,46 @@ const CreateDraftDialog: React.FC<CreateDraftDialogProps> = ({ leagueId, teams, 
 
       const { jobId } = await adpResponse.json();
 
-      // Poll for job progress
-      const pollInterval = setInterval(async () => {
-        try {
-          const progressResponse = await fetch(`/api/db/importJob/${jobId}`, {
-            method: 'GET',
-            headers: {
-              'Cache-Control': 'no-cache, no-store, must-revalidate',
-              'Pragma': 'no-cache',
-              'Expires': '0',
+      // Poll for job progress. Resolves when the job finishes either way: the
+      // caller finalizes the draft next, with or without ADP.
+      await new Promise<void>((resolve) => {
+        const pollInterval = setInterval(async () => {
+          try {
+            const progressResponse = await fetch(`/api/db/importJob/${jobId}`, {
+              method: 'GET',
+              headers: {
+                'Cache-Control': 'no-cache, no-store, must-revalidate',
+                'Pragma': 'no-cache',
+                'Expires': '0',
+              }
+            });
+            if (!progressResponse.ok) {
+              throw new Error('Failed to fetch ADP update progress');
             }
-          });
-          if (!progressResponse.ok) {
-            throw new Error('Failed to fetch ADP update progress');
-          }
-          const { status, progress } = await progressResponse.json();
+            const { status, progress } = await progressResponse.json();
 
-          if (status === 'complete') {
+            if (status === 'complete') {
+              clearInterval(pollInterval);
+              toast.success("ADP update completed", { id: toastId });
+              resolve();
+            } else if (status === 'error') {
+              clearInterval(pollInterval);
+              throw new Error('ADP update failed');
+            } else {
+              toast.loading(`Updating ADP... ${progress}%`, { id: toastId });
+              setAdpProgress(progress);
+            }
+          } catch (error) {
             clearInterval(pollInterval);
-            toast.success("ADP update completed", { id: toastId });
-            finalizeDraftCreation(draftId, toastId);
-          } else if (status === 'error') {
-            clearInterval(pollInterval);
-            throw new Error('ADP update failed');
-          } else {
-            toast.loading(`Updating ADP... ${progress}%`, { id: toastId });
-            setAdpProgress(progress);
+            console.error('Error during ADP update:', error);
+            toast.error("ADP update encountered an error. Proceeding without ADP.", { id: toastId });
+            resolve();
           }
-        } catch (error) {
-          clearInterval(pollInterval);
-          console.error('Error during ADP update:', error);
-          toast.error("ADP update encountered an error. Proceeding without ADP.", { id: toastId });
-          finalizeDraftCreation(draftId, toastId);
-        }
-      }, 2000);
+        }, 2000);
+      });
     } catch (error) {
       console.error('Failed to update ADP:', error);
       toast.error("Failed to update ADP. Proceeding without ADP.", { id: toastId });
-      finalizeDraftCreation(draftId, toastId);
     }
   };
 
