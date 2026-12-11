@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { v4 as uuidv4 } from 'uuid';
 import { createClient } from '@/lib/supabase/server';
 import { isCommissioner } from '@/lib/auth/authz';
+import { adpUrl, parseAdpRequest } from '@/lib/adp';
 
 // POST
 export async function POST(
@@ -11,7 +12,7 @@ export async function POST(
   { params }: { params: Promise<{ draftId: string }> }
 ) {
   const { draftId } = await params;
-  const { scoringType, numTeams } = await request.json();
+  const body: unknown = await request.json();
   const supabase = await createClient();
 
   // Check if the user is authenticated
@@ -26,11 +27,13 @@ export async function POST(
       return NextResponse.json({ error: 'Unauthorized. Commissioner access required.' }, { status: 403 });
     }
 
+    const adpRequest = parseAdpRequest(body);
+    if (!adpRequest) {
+      return NextResponse.json({ error: 'Invalid scoringType or numTeams' }, { status: 400 });
+    }
+
     // Get current year
     const currentYear = new Date().getFullYear();
-
-    // Construct ADP API URL
-    const adpUrl = `https://fantasyfootballcalculator.com/api/v1/adp/${scoringType}?teams=${numTeams}&year=${currentYear}&position=all`;
 
     // Create a job to track progress
     const jobId = uuidv4();
@@ -41,7 +44,7 @@ export async function POST(
     });
 
     // Fetch ADP data
-    const response = await fetch(adpUrl);
+    const response = await fetch(adpUrl(adpRequest, currentYear));
     if (!response.ok) {
       throw new Error(`Failed to fetch ADP data: ${response.statusText}`);
     }
