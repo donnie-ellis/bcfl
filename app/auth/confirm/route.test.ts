@@ -52,13 +52,27 @@ describe('GET /auth/confirm', () => {
       .toBe('http://localhost/?error=Link+expired');
   });
 
-  // Known bug (#42): `next` is appended to origin unvalidated, so `@evil.test`
-  // turns the redirect into https://localhost@evil.test (an open redirect).
-  // it.fails passes while the bug exists; flip to it() once fixed.
-  it.fails('only redirects to same-origin paths', async () => {
+  // #42: `next` used to be appended to origin unvalidated, so `@evil.test`
+  // turned the redirect into http://localhost@evil.test (an open redirect).
+  it('only redirects to same-origin paths', async () => {
     mockServerSupabase(null);
     const target = new URL(location(await GET(request('/auth/confirm?code=abc&next=@evil.test')))!);
     expect(target.host).toBe('localhost');
+  });
+
+  it('still signs in and goes to /dashboard when next cannot be parsed', async () => {
+    const sb = mockServerSupabase(null);
+
+    const res = await GET(request('/auth/confirm?code=abc&next=//'));
+
+    expect(sb.client.auth.exchangeCodeForSession).toHaveBeenCalledWith('abc');
+    expect(location(res)).toBe('http://localhost/dashboard');
+  });
+
+  it('sends an off-site next to /dashboard after a token_hash sign-in', async () => {
+    mockServerSupabase(null);
+    expect(location(await GET(request('/auth/confirm?token_hash=th&type=magiclink&next=//evil.test'))))
+      .toBe('http://localhost/dashboard');
   });
 
   it('falls back to a generic auth error with no params', async () => {
