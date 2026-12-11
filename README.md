@@ -11,14 +11,12 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![Supabase](https://img.shields.io/badge/Supabase-3FCF8E?logo=supabase&logoColor=white)](https://supabase.com)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
-[![Deployed on Vercel](https://img.shields.io/badge/deployed_on-Vercel-000000?logo=vercel)](https://bcfl.vercel.app)
+[![Deployed on Vercel](https://img.shields.io/badge/deployed_on-Vercel-000000?logo=vercel)](https://vercel.com)
 
 A live fantasy football draft app for a single league. The commissioner sets up the league and
 its teams, creates a draft, and runs it; managers sign in with a magic link and make their picks
 from a phone or laptop while the draft board updates in real time for everyone, including a
 TV-sized kiosk view in the draft room.
-
-Live at **<https://bcfl.vercel.app>**.
 
 ## Contents
 
