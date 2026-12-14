@@ -4,8 +4,7 @@
 
 import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { useParams } from 'next/navigation';
-import { createClient } from '@/lib/supabase/client';
-import { League, Draft, LeagueSettings, Team, Pick, Player, PickWithPlayerAndTeam, PlayerWithADP } from '@/lib/types/';
+import { PickWithPlayerAndTeam, PlayerWithADP } from '@/lib/types/';
 import DraftHeader from '@/components/DraftHeader';
 import RoundSquares from '@/components/RoundSquares';
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -24,13 +23,14 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Loader2, Trophy } from 'lucide-react';
 import { useIsMobile } from '@/hooks/use-media-query';
+import { useDraftData } from '@/hooks/use-draft-data';
+import { useDraftRealtime } from '@/hooks/use-draft-realtime';
 
 const fetcher = (url: string) => fetch(url).then((res) => res.json());
 
 const DraftBoardPage: React.FC = () => {
   const params = useParams();
   const draftId = params.draftId as string;
-  const supabase = useMemo(() => createClient(), []);
 
   const [selectedPlayer, setSelectedPlayer] = useState<PlayerWithADP | null>(null);
   const [isSheetOpen, setIsSheetOpen] = useState(false);
@@ -38,31 +38,19 @@ const DraftBoardPage: React.FC = () => {
   const [selectedRound, setSelectedRound] = useState<string>("1");
   const isMobile = useIsMobile();
 
-  const { data: draftData, mutate: mutateDraft } = useSWR<Draft>(`/api/db/draft/${draftId}`, fetcher);
-  const { data: picksData, mutate: mutatePicks } = useSWR<PickWithPlayerAndTeam[]>(
-    draftData ? `/api/db/draft/${draftId}/picks` : null,
-    fetcher
-  );
-  const { data: league } = useSWR<League>(draftData ? `/api/db/league/${draftData.league_id}` : null, fetcher);
-  const { data: leagueSettings } = useSWR<LeagueSettings>(draftData ? `/api/db/league/${draftData.league_id}/settings` : null, fetcher);
-  const { data: isCommissioner } = useSWR<{ isCommissioner: boolean }>(draftData ? `/api/db/league/${draftData.league_id}/isCommissioner` : null, fetcher);
-  const { data: teams } = useSWR<Team[]>(draftData ? `/api/db/league/${draftData.league_id}/teams` : null, fetcher);
-  const { data: players } = useSWR<Player[]>(
-    draftData ? `/api/db/league/${draftData.league_id}/players` : null,
-    fetcher,
-    { revalidateOnFocus: false, revalidateOnReconnect: false, dedupingInterval: 300000 }
-  );
+  const { draft: memoizedDraft, picks: picksData, league, leagueSettings, teams, players, mutateDraft, mutatePicks } = useDraftData(draftId);
+  const { data: isCommissioner } = useSWR<{ isCommissioner: boolean }>(league ? `/api/db/league/${league.id}/isCommissioner` : null, fetcher);
   const roundRefs = useRef<(HTMLDivElement | null)[]>([]);
 
-  const currentRound = draftData?.current_pick
-    ? Math.ceil(draftData.current_pick / (draftData.total_picks / draftData.rounds))
+  const currentRound = memoizedDraft?.current_pick
+    ? Math.ceil(memoizedDraft.current_pick / (memoizedDraft.total_picks / memoizedDraft.rounds))
     : null;
 
-  // Jump the selector to the current round whenever the draft reloads; the
-  // user can still pick another round in between.
-  const [draftForRound, setDraftForRound] = useState<Draft | undefined>(undefined);
-  if (draftData !== draftForRound) {
-    setDraftForRound(draftData);
+  // Jump the selector to the current round whenever the draft moves into a
+  // new one; the user can still pick another round in between.
+  const [roundForSelector, setRoundForSelector] = useState<number | null>(null);
+  if (currentRound !== roundForSelector) {
+    setRoundForSelector(currentRound);
     if (currentRound) setSelectedRound(currentRound.toString());
   }
 
@@ -73,129 +61,35 @@ const DraftBoardPage: React.FC = () => {
     setChosenPick(null);
   }
 
-  const notifyPickMade = useCallback((updatedPick: Pick) => {
-    if (updatedPick.is_picked && updatedPick.player_id) {
-      const player = updatedPick.player ?? players?.find(p => p.id === updatedPick.player_id);
-      const team = updatedPick.team ?? teams?.find(t => t.id === updatedPick.team_id);
-
-      if (player && team) {
-        toast.success(
-          `${team.name} drafted ${player.full_name}`,
-          {
-            description: `${player.team} - ${player.position}`,
-            duration: 5000,
-          }
-        );
-      }
-    }
-  }, [players, teams]);
-
-  // Tracks the last picks we've rendered/notified on, so we can detect picks
-  // that were made while the realtime socket was dead (mobile browsers kill
-  // the websocket when the tab is backgrounded or the screen locks).
-  const picksDataRef = useRef<PickWithPlayerAndTeam[]>([]);
-  useEffect(() => {
-    picksDataRef.current = picksData ?? [];
-  }, [picksData]);
-
-  const refreshPicks = useCallback(async () => {
-    if (!draftId) return;
-
-    try {
-      const latestPicks: Pick[] = await fetch(`/api/db/draft/${draftId}/picks`).then(res => res.json());
-
-      const previouslyPicked = new Set(
-        picksDataRef.current.filter(p => p.is_picked).map(p => p.id)
-      );
-      const newlyMadePicks = latestPicks
-        .filter(p => p.is_picked && !previouslyPicked.has(p.id))
-        .sort((a, b) => a.total_pick_number - b.total_pick_number);
-
-      newlyMadePicks.forEach(notifyPickMade);
-
-      mutatePicks(latestPicks as PickWithPlayerAndTeam[], false);
-    } catch (error) {
-      console.error('Error refreshing picks:', error);
-    }
-  }, [draftId, notifyPickMade, mutatePicks]);
-
-  useEffect(() => {
-    if (!supabase || !draftId) return;
-
-    const picksSubscription = supabase
-      .channel(`picks_${draftId}`)
-      .on('postgres_changes', {
-        event: 'UPDATE',
-        schema: 'public',
-        table: 'picks',
-        filter: `draft_id=eq.${draftId}`
-      }, (payload) => {
-        const updatedPick = payload.new as Pick;
-        if (updatedPick.is_picked) {
-          refreshPicks();
+  const notifyPickMade = useCallback((pick: PickWithPlayerAndTeam) => {
+    if (pick.player && pick.team) {
+      toast.success(
+        `${pick.team.name} drafted ${pick.player.full_name}`,
+        {
+          description: `${pick.player.team} - ${pick.player.position}`,
+          duration: 5000,
         }
-      })
-      .subscribe();
+      );
+    }
+  }, []);
 
-    return () => {
-      supabase.removeChannel(picksSubscription);
-    };
-  }, [supabase, draftId, refreshPicks]);
-
-  // Mobile browsers suspend the realtime websocket while the tab is
-  // backgrounded or the screen is locked, so picks made during that window
-  // never arrive as events. Reconcile against the server whenever the tab
-  // becomes visible/focused again so those picks still get announced.
-  useEffect(() => {
-    const handleVisible = () => {
-      if (document.visibilityState === 'visible') {
-        refreshPicks();
-      }
-    };
-
-    document.addEventListener('visibilitychange', handleVisible);
-    window.addEventListener('focus', refreshPicks);
-
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisible);
-      window.removeEventListener('focus', refreshPicks);
-    };
-  }, [refreshPicks]);
+  useDraftRealtime({ draftId, picks: picksData, players, teams, mutatePicks, mutateDraft, onPickMade: notifyPickMade });
 
   const setRoundRef = useCallback((el: HTMLDivElement | null, index: number) => {
     roundRefs.current[index] = el;
   }, []);
 
-  const memoizedDraft = useMemo(() => {
-    if (draftData && picksData && players && teams) {
-      const updatedPicks: PickWithPlayerAndTeam[] = picksData.map(pick => ({
-        ...pick,
-        player: pick.player_id ? (pick.player ?? players.find(p => p.id === pick.player_id) ?? null) : null,
-        team: pick.team ?? teams.find(t => t.id === pick.team_id) ?? null
-      }));
-      return { ...draftData, picks: updatedPicks };
-    }
-    return null;
-  }, [draftData, picksData, players, teams]);
-
   const nextOpenPick = memoizedDraft?.picks.find(p => !p.is_picked) ?? null;
   const currentPick = chosenPick ?? nextOpenPick;
 
-  // Keep the cached draft's current_pick in step with the first open pick.
-  useEffect(() => {
-    if (draftData && nextOpenPick && draftData.current_pick !== nextOpenPick.total_pick_number) {
-      mutateDraft({ ...draftData, current_pick: nextOpenPick.total_pick_number }, false);
-    }
-  }, [draftData, nextOpenPick, mutateDraft]);
-
   // The round cards only mount once everything below has loaded, so scroll
-  // then, and again whenever the draft reloads.
+  // then, and again whenever the draft moves into a new round.
   const isBoardLoaded = Boolean(memoizedDraft && league && leagueSettings && isCommissioner && teams && players);
   useEffect(() => {
     if (isBoardLoaded && currentRound && !isMobile && roundRefs.current[currentRound - 1]) {
       roundRefs.current[currentRound - 1]?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [isBoardLoaded, currentRound, draftData, isMobile]);
+  }, [isBoardLoaded, currentRound, isMobile]);
 
   const handleSquareHover = useCallback((pick: PickWithPlayerAndTeam) => {
     if (!isCommissioner?.isCommissioner) return null;

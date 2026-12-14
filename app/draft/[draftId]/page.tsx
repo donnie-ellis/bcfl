@@ -1,15 +1,14 @@
 // ./app/draft/[draftId]/page.tsx
 'use client'
 
-import React, { useReducer, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useReducer, useEffect, useCallback } from 'react';
 import { unstable_batchedUpdates } from 'react-dom';
 import { useParams } from 'next/navigation';
-import { createClient } from '@/lib/supabase/client';
 import PlayersList from '@/components/PlayersList';
 import DraftedPlayers from '@/components/DraftedPlayers';
 import DraftStatus from '@/components/DraftStatus';
 import PlayerDetails from '@/components/PlayerDetails';
-import { League, Draft, LeagueSettings, Player, Team, Pick, PlayerWithADP, EnhancedPlayerWithADP } from '@/lib/types/';
+import { Player, Team, PlayerWithADP, EnhancedPlayerWithADP } from '@/lib/types/';
 import { PickWithPlayerAndTeam } from '@/lib/types/pick.types';
 import SubmitPickButton from '@/components/SubmitPicksButton';
 import { toast } from "sonner";
@@ -23,6 +22,8 @@ import { Button } from "@/components/ui/button";
 import { Loader2, Menu, Plus } from "lucide-react";
 import TeamNeeds from '@/components/TeamNeeds';
 import DraftQueue from '@/components/DraftQueue';
+import { useDraftData } from '@/hooks/use-draft-data';
+import { useDraftRealtime } from '@/hooks/use-draft-realtime';
 
 // Union type for all possible player types in the queue
 type QueuePlayer = Player | PlayerWithADP | EnhancedPlayerWithADP;
@@ -31,10 +32,8 @@ type QueuePlayer = Player | PlayerWithADP | EnhancedPlayerWithADP;
 interface DraftPageState {
   selectedPlayer: PlayerWithADP | null;
   isPickSubmitting: boolean;
-  currentPick: PickWithPlayerAndTeam | null;
   activeTab: string;
   isSheetOpen: boolean;
-  picks: PickWithPlayerAndTeam[];
   queue: QueuePlayer[];
 }
 
@@ -42,13 +41,10 @@ interface DraftPageState {
 type DraftPageAction =
   | { type: 'SET_SELECTED_PLAYER'; payload: PlayerWithADP | null }
   | { type: 'SET_IS_PICK_SUBMITTING'; payload: boolean }
-  | { type: 'SET_CURRENT_PICK'; payload: PickWithPlayerAndTeam | null }
   | { type: 'SET_ACTIVE_TAB'; payload: string }
   | { type: 'SET_IS_SHEET_OPEN'; payload: boolean }
-  | { type: 'SET_PICKS'; payload: PickWithPlayerAndTeam[] }
   | { type: 'SET_QUEUE'; payload: QueuePlayer[] }
   | { type: 'ADD_TO_QUEUE'; payload: QueuePlayer }
-  | { type: 'UPDATE_PICKS_AND_DRAFT'; payload: { picks: PickWithPlayerAndTeam[]; currentPick: PickWithPlayerAndTeam | null } }
   | { type: 'RESET_AFTER_PICK' }
   | { type: 'REMOVE_DRAFTED_FROM_QUEUE'; payload: number | string };
 
@@ -56,10 +52,8 @@ type DraftPageAction =
 const initialState: DraftPageState = {
   selectedPlayer: null,
   isPickSubmitting: false,
-  currentPick: null,
   activeTab: "draft",
   isSheetOpen: false,
-  picks: [],
   queue: [],
 };
 
@@ -70,14 +64,10 @@ const draftPageReducer = (state: DraftPageState, action: DraftPageAction): Draft
       return { ...state, selectedPlayer: action.payload };
     case 'SET_IS_PICK_SUBMITTING':
       return { ...state, isPickSubmitting: action.payload };
-    case 'SET_CURRENT_PICK':
-      return { ...state, currentPick: action.payload };
     case 'SET_ACTIVE_TAB':
       return { ...state, activeTab: action.payload };
     case 'SET_IS_SHEET_OPEN':
       return { ...state, isSheetOpen: action.payload };
-    case 'SET_PICKS':
-      return { ...state, picks: action.payload };
     case 'SET_QUEUE':
       return { ...state, queue: action.payload };
     case 'ADD_TO_QUEUE':
@@ -85,12 +75,6 @@ const draftPageReducer = (state: DraftPageState, action: DraftPageAction): Draft
         return state;
       }
       return { ...state, queue: [...state.queue, action.payload] };
-    case 'UPDATE_PICKS_AND_DRAFT':
-      return {
-        ...state,
-        picks: action.payload.picks,
-        currentPick: action.payload.currentPick,
-      };
     case 'RESET_AFTER_PICK':
       return {
         ...state,
@@ -112,173 +96,34 @@ const fetcher = (url: string) => fetch(url).then((res) => res.json());
 const DraftPage: React.FC = () => {
   const params = useParams();
   const draftId = params.draftId as string;
-  const supabase = useMemo(() => createClient(), []);
 
   const [state, dispatch] = useReducer(draftPageReducer, initialState);
 
-  const { data: draftData, mutate: mutateDraft } = useSWR<Draft>(`/api/db/draft/${draftId}`, fetcher);
-  const { data: picksData, mutate: mutatePicks } = useSWR<Pick[]>(
-    draftData ? `/api/db/draft/${draftId}/picks` : null,
-    fetcher
-  );
-  const { data: leagueData } = useSWR<League>(draftData ? `/api/db/league/${draftData.league_id}` : null, fetcher);
-  const { data: leagueSettings } = useSWR<LeagueSettings>(draftData ? `/api/db/league/${draftData.league_id}/settings` : null, fetcher);
-  const { data: teams } = useSWR<Team[]>(draftData ? `/api/db/league/${draftData.league_id}/teams` : null, fetcher);
+  const { draft, picks, league: leagueData, leagueSettings, teams, players, mutateDraft, mutatePicks } = useDraftData(draftId);
   const { data: team } = useSWR<Team | null>(`/api/me/team`, fetcher);
-  const { data: players } = useSWR<Player[]>(
-    draftData ? `/api/db/league/${draftData.league_id}/players` : null,
-    fetcher,
-    { revalidateOnFocus: false, revalidateOnReconnect: false, dedupingInterval: 300000 }
-  );
 
-  const updatePicksAndDraft = useCallback((latestDraft: Draft, latestPicks: Pick[]) => {
-    if (!latestDraft || !latestPicks || !players || !teams) {
-      console.log('Missing required data, returning early');
-      return;
-    }
-
-    const updatedPicks: PickWithPlayerAndTeam[] = latestPicks.map(pick => ({
-      ...pick,
-      player: pick.player_id ? (pick.player ?? players.find(p => p.id === pick.player_id) ?? null) : null,
-      team: pick.team ?? teams.find(t => t.id === pick.team_id) ?? ({} as Team)
-    }));
-
-    const updatedCurrentPick = updatedPicks.find(p => !p.is_picked) || null;
-
-    // Get drafted player IDs to remove from queue
-    const draftedPlayerIds = updatedPicks
-      .filter(pick => pick.is_picked && pick.player_id)
-      .map(pick => pick.player_id as number | string);
-
-    // Batch all state updates together
-    unstable_batchedUpdates(() => {
-      dispatch({
-        type: 'UPDATE_PICKS_AND_DRAFT',
-        payload: {
-          picks: updatedPicks,
-          currentPick: updatedCurrentPick,
+  const notifyPickMade = useCallback((pick: PickWithPlayerAndTeam) => {
+    if (pick.player && pick.team) {
+      toast.success(
+        `${pick.team.name} has made pick #${pick.total_pick_number}`,
+        {
+          description: `${pick.player.full_name} (${pick.player.team}) - ${pick.player.position}`,
+          duration: 5000,
         }
-      });
-
-      // Remove drafted players from queue
-      draftedPlayerIds.forEach(playerId => {
-        dispatch({ type: 'REMOVE_DRAFTED_FROM_QUEUE', payload: playerId });
-      });
-
-      // Update SWR cache if current pick changed
-      if (updatedCurrentPick && latestDraft.current_pick !== updatedCurrentPick.total_pick_number) {
-        mutateDraft({ ...latestDraft, current_pick: updatedCurrentPick.total_pick_number }, false);
-      }
-    });
-  }, [players, teams, mutateDraft]);
-
-  const notifyPickMade = useCallback((updatedPick: Pick) => {
-    if (updatedPick.is_picked && updatedPick.player_id) {
-      const player = updatedPick.player ?? players?.find(p => p.id === updatedPick.player_id);
-      const team = updatedPick.team ?? teams?.find(t => t.id === updatedPick.team_id);
-
-      if (player && team) {
-        toast.success(
-          `${team.name} has made pick #${updatedPick.total_pick_number}`,
-          {
-            description: `${player.full_name} (${player.team}) - ${player.position}`,
-            duration: 5000,
-          }
-        );
-      }
-    }
-  }, [players, teams]);
-
-  // Tracks the last picks we've rendered/notified on, so we can detect picks
-  // that were made while the realtime socket was dead (mobile browsers kill
-  // the websocket when the tab is backgrounded or the screen locks).
-  const picksRef = useRef<PickWithPlayerAndTeam[]>([]);
-  useEffect(() => {
-    picksRef.current = state.picks;
-  }, [state.picks]);
-
-  const refreshPicks = useCallback(async () => {
-    if (!draftId) return;
-
-    try {
-      const [latestDraft, latestPicks]: [Draft, Pick[]] = await Promise.all([
-        fetch(`/api/db/draft/${draftId}`).then(res => res.json()),
-        fetch(`/api/db/draft/${draftId}/picks`).then(res => res.json())
-      ]);
-
-      const previouslyPicked = new Set(
-        picksRef.current.filter(p => p.is_picked).map(p => p.id)
       );
-      const newlyMadePicks = latestPicks
-        .filter(p => p.is_picked && !previouslyPicked.has(p.id))
-        .sort((a, b) => a.total_pick_number - b.total_pick_number);
-
-      newlyMadePicks.forEach(notifyPickMade);
-
-      unstable_batchedUpdates(() => {
-        mutateDraft(latestDraft, false);
-        mutatePicks(latestPicks, false);
-        updatePicksAndDraft(latestDraft, latestPicks);
-      });
-    } catch (error) {
-      console.error('Error refreshing picks:', error);
     }
-  }, [draftId, notifyPickMade, updatePicksAndDraft, mutateDraft, mutatePicks]);
+  }, []);
 
+  useDraftRealtime({ draftId, picks, players, teams, mutatePicks, mutateDraft, onPickMade: notifyPickMade });
+
+  const currentPick = draft?.picks.find(p => !p.is_picked) ?? null;
+
+  // Drop players from the queue once anyone drafts them.
   useEffect(() => {
-    if (!supabase || !draftId) return;
-
-    const picksSubscription = supabase
-      .channel(`picks_${draftId}`)
-      .on('postgres_changes', {
-        event: 'UPDATE',
-        schema: 'public',
-        table: 'picks',
-        filter: `draft_id=eq.${draftId}`
-      }, (payload) => {
-        const updatedPick = payload.new as Pick;
-        if (updatedPick.is_picked) {
-          refreshPicks();
-        }
-      })
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
-          console.log('Subscribed to picks updates');
-        } else if (status === 'CHANNEL_ERROR') {
-          console.error('Error subscribing to picks updates');
-        }
-      });
-
-    return () => {
-      supabase.removeChannel(picksSubscription);
-    };
-  }, [supabase, draftId, refreshPicks]);
-
-  // Mobile browsers suspend the realtime websocket while the tab is
-  // backgrounded or the screen is locked, so picks made during that window
-  // never arrive as events. Reconcile against the server whenever the tab
-  // becomes visible/focused again so those picks still get announced.
-  useEffect(() => {
-    const handleVisible = () => {
-      if (document.visibilityState === 'visible') {
-        refreshPicks();
-      }
-    };
-
-    document.addEventListener('visibilitychange', handleVisible);
-    window.addEventListener('focus', refreshPicks);
-
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisible);
-      window.removeEventListener('focus', refreshPicks);
-    };
-  }, [refreshPicks]);
-
-  useEffect(() => {
-    if (draftData && picksData && players && teams) {
-      updatePicksAndDraft(draftData, picksData);
-    }
-  }, [draftData, picksData, players, teams, updatePicksAndDraft]);
+    draft?.picks
+      .filter(pick => pick.is_picked && pick.player_id)
+      .forEach(pick => dispatch({ type: 'REMOVE_DRAFTED_FROM_QUEUE', payload: pick.player_id as number }));
+  }, [draft?.picks]);
 
   const handlePlayerSelect = useCallback((player: PlayerWithADP) => {
     unstable_batchedUpdates(() => {
@@ -295,12 +140,12 @@ const DraftPage: React.FC = () => {
     }
   }
 
-  const isCurrentUserPick = state.currentPick?.team_id === team?.id;
+  const isCurrentUserPick = currentPick?.team_id === team?.id;
 
   const handleSubmitPick = async () => {
     dispatch({ type: 'SET_IS_PICK_SUBMITTING', payload: true });
     
-    if (!state.selectedPlayer || !state.currentPick || !draftData) {
+    if (!state.selectedPlayer || !currentPick || !draft) {
       toast.error("Unable to submit pick. Please try again.");
       dispatch({ type: 'SET_IS_PICK_SUBMITTING', payload: false });
       return;
@@ -313,7 +158,7 @@ const DraftPage: React.FC = () => {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          pickId: state.currentPick.id,
+          pickId: currentPick.id,
           playerId: state.selectedPlayer.id,
         }),
       });
@@ -324,19 +169,10 @@ const DraftPage: React.FC = () => {
         return;
       }
 
-      // Fetch latest data
-      const [latestDraft, latestPicks] = await Promise.all([
-        fetch(`/api/db/draft/${draftId}`).then(res => res.json()),
-        fetch(`/api/db/draft/${draftId}/picks`).then(res => res.json())
-      ]);
-      
-      // Batch all updates together
-      unstable_batchedUpdates(() => {
-        dispatch({ type: 'RESET_AFTER_PICK' });
-        mutateDraft(latestDraft, false);
-        mutatePicks(latestPicks, false);
-        updatePicksAndDraft(latestDraft, latestPicks);
-      });
+      dispatch({ type: 'RESET_AFTER_PICK' });
+      // The draft row changes too (current pick, and status after the last pick).
+      mutatePicks();
+      mutateDraft();
     } catch (error) {
       console.error('Error submitting pick:', error);
       toast.error("Failed to submit pick. Please try again.");
@@ -362,19 +198,9 @@ const DraftPage: React.FC = () => {
     }
   };
 
-  const memoizedDraft = useMemo(() => {
-    if (draftData && state.picks.length > 0) {
-      return {
-        ...draftData,
-        picks: state.picks
-      };
-    }
-    return undefined;
-  }, [draftData, state.picks]);
-
   const isTeamLoaded = team !== undefined;
 
-  if (!memoizedDraft || !leagueData || !leagueSettings || !teams || !isTeamLoaded || !players) {
+  if (!draft || !leagueData || !leagueSettings || !teams || !isTeamLoaded || !players) {
     return (
       <div className="flex items-center justify-center h-screen">
         <Loader2 className="h-12 w-12 animate-spin text-primary" />
@@ -393,7 +219,7 @@ const DraftPage: React.FC = () => {
 
   return (
     <div className="flex flex-col h-screen">
-      <DraftHeader league={leagueData} draft={memoizedDraft} />
+      <DraftHeader league={leagueData} draft={draft} />
       <div className="grow overflow-hidden flex flex-col md:flex-row">
         {/* Desktop View */}
         <div className="hidden md:flex w-full h-[calc(100vh-64px)]">
@@ -403,7 +229,7 @@ const DraftPage: React.FC = () => {
             <PlayersList
               draftId={draftId}
               onPlayerSelect={handlePlayerSelectMd}
-              draft={memoizedDraft}
+              draft={draft}
               selectedPlayer={state.selectedPlayer}
               className="md:bg-linear-to-l from-background to-muted/50"
               onAddToQueue={addToQueue}
@@ -415,7 +241,7 @@ const DraftPage: React.FC = () => {
             <ScrollArea className="grow">
               <div className="p-4 space-y-4">
                 <DraftStatus
-                  draft={memoizedDraft}
+                  draft={draft}
                   leagueSettings={leagueSettings}
                   teams={teams}
                   team={team}
@@ -434,7 +260,7 @@ const DraftPage: React.FC = () => {
                   <SubmitPickButton
                     isCurrentUserPick={isCurrentUserPick}
                     selectedPlayer={state.selectedPlayer}
-                    currentPick={state.currentPick}
+                    currentPick={currentPick}
                     onSubmitPick={handleSubmitPick}
                     isPickSubmitting={state.isPickSubmitting}
                     className="scale-95 hover:scale-100 transition-transform duration-300 ease-in-out"
@@ -459,16 +285,16 @@ const DraftPage: React.FC = () => {
               <TeamNeeds
                 teamId={team?.id}
                 leagueSettings={leagueSettings}
-                draft={memoizedDraft}
+                draft={draft}
                 teams={teams}
               />
             </div>
             <div className="flex-1 min-h-0">
               <DraftedPlayers
-                picks={memoizedDraft.picks}
+                picks={draft.picks}
                 teamId={team.id}
                 teamName={team.name}
-                currentPick={memoizedDraft.current_pick}
+                currentPick={draft.current_pick}
                 className="md:bg-linear-to-r from-background to-muted/50 h-full"
               />
             </div>
@@ -487,7 +313,7 @@ const DraftPage: React.FC = () => {
               <PlayersList
                 draftId={draftId}
                 onPlayerSelect={handlePlayerSelect}
-                draft={memoizedDraft}
+                draft={draft}
                 selectedPlayer={state.selectedPlayer}
                 onAddToQueue={addToQueue}
               />
@@ -496,7 +322,7 @@ const DraftPage: React.FC = () => {
               <ScrollArea className="h-full">
                 <div className="p-4 space-y-4">
                   <DraftStatus
-                    draft={memoizedDraft}
+                    draft={draft}
                     leagueSettings={leagueSettings}
                     teams={teams}
                     team={team}
@@ -508,16 +334,16 @@ const DraftPage: React.FC = () => {
               <TeamNeeds
                 teamId={team?.id}
                 leagueSettings={leagueSettings}
-                draft={memoizedDraft}
+                draft={draft}
                 teams={teams}
               />
               <ScrollArea className="h-full">
                 <div className="p-4">
                   <DraftedPlayers
-                    picks={memoizedDraft.picks}
+                    picks={draft.picks}
                     teamId={team.id}
                     teamName={team.name}
-                    currentPick={memoizedDraft.current_pick}
+                    currentPick={draft.current_pick}
                   />
                 </div>
               </ScrollArea>
@@ -537,7 +363,7 @@ const DraftPage: React.FC = () => {
               <SubmitPickButton
                 isCurrentUserPick={isCurrentUserPick}
                 selectedPlayer={state.selectedPlayer}
-                currentPick={state.currentPick}
+                currentPick={currentPick}
                 onSubmitPick={handleSubmitPick}
                 isPickSubmitting={state.isPickSubmitting}
               />
