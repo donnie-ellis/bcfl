@@ -19,6 +19,12 @@ updates:
         applies-to: security-updates
         update-types: [minor, patch]
     # Majors (version or security) match no group, so each gets its own PR.
+    # typescript-eslint (via eslint-config-next) refuses to load on TS 7, so
+    # lint crashes. Drop this once it supports TS 7:
+    # https://github.com/typescript-eslint/typescript-eslint/issues/10940
+    ignore:
+      - dependency-name: typescript
+        versions: [">=7"]
 
   - package-ecosystem: github-actions
     directory: /
