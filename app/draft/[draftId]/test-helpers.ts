@@ -1,7 +1,8 @@
 // Shared API fixture for the three draft views (central, board, kiosk).
 import { vi } from 'vitest';
 import { act } from '@testing-library/react';
-import type { Pick } from '@/lib/types';
+import type { Draft } from '@/lib/types';
+import type { PickRow } from '@/lib/draftPicks';
 import { draft, league, leagueSettings, picks, players, teams } from '@/test/fixtures';
 import { mockFetch } from '@/test/http';
 import type { SupabaseMock } from '@/test/supabase';
@@ -19,7 +20,6 @@ export function draftApi(opts: { made?: number; myTeam?: unknown; overrides?: Re
     '/api/db/league/1/settings': leagueSettings,
     '/api/db/league/1/teams': teams,
     '/api/db/league/1/players': players,
-    '/api/db/league/undefined/players': [],
     '/api/db/league/1/isCommissioner': { isCommissioner: true },
     'POST /api/db/draft/7/pick': () => {
       server.made += 1;
@@ -37,13 +37,23 @@ export const postBodies = (fetchMock: ReturnType<typeof mockFetch>, method: stri
     .filter(([u, i]) => String(u) === path && i?.method === method)
     .map(([, i]) => JSON.parse(i!.body as string));
 
-/** Fire the picks realtime handler the page registered on its channel. */
-export async function realtimePick(sb: SupabaseMock, pick: Partial<Pick>) {
-  const handler = sb.channel.on.mock.calls.at(-1)![2] as (payload: { new: Partial<Pick> }) => unknown;
+/** The raw picks row Realtime sends for pick `total` once `made` picks are in (no player/team joins). */
+export function pickRow(total: number, made = total): PickRow {
+  const { player: _player, team: _team, ...row } = picks(made)[total - 1];
+  return row;
+}
+
+/** Fire the handler the page registered for `table` on its channel. */
+async function realtimeUpdate(sb: SupabaseMock, table: string, row: unknown) {
+  const call = sb.channel.on.mock.calls.findLast(([, filter]) => (filter as { table: string }).table === table)!;
+  const handler = call[2] as (payload: { new: unknown }) => unknown;
   await act(async () => {
-    await handler({ new: pick });
+    await handler({ new: row });
   });
 }
+
+export const realtimePick = (sb: SupabaseMock, row: PickRow) => realtimeUpdate(sb, 'picks', row);
+export const realtimeDraft = (sb: SupabaseMock, row: Partial<Draft>) => realtimeUpdate(sb, 'drafts', row);
 
 /** Fire the channel's subscribe() status callback. */
 export function subscriptionStatus(sb: SupabaseMock, status: string) {

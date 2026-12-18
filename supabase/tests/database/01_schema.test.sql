@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(15);
+select plan(16);
 
 -- ============================================================
 -- RLS / policy coverage
@@ -128,6 +128,12 @@ select isnt_empty(
     $$ select 1 from pg_publication_tables
        where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'picks' $$,
     'picks is published to supabase_realtime (live draft board)'
+);
+
+select isnt_empty(
+    $$ select 1 from pg_publication_tables
+       where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'drafts' $$,
+    'drafts is published to supabase_realtime (live draft status)'
 );
 
 select * from finish();

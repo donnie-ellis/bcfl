@@ -3,7 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
 import DraftPage from './page';
-import { draftApi, postBodies, quiet, realtimePick, subscriptionStatus } from './test-helpers';
+import { draftApi, pickRow, postBodies, quiet, realtimeDraft, realtimePick, subscriptionStatus } from './test-helpers';
 import { draft } from '@/test/fixtures';
 import { navigation } from '@/test/next';
 import { mockBrowserSupabase, renderWithSWR } from '@/test/ui';
@@ -32,9 +32,11 @@ describe('Draft Central', () => {
     await ready();
     expect(screen.getAllByText('Round 1 Pick 2').length).toBeGreaterThan(0);
     expect(screen.getAllByText("Bob United's team").length).toBeGreaterThan(0);
-    expect(sb.client.channel).toHaveBeenCalledWith('picks_7');
+    expect(sb.client.channel).toHaveBeenCalledWith('draft_7');
     expect(sb.channel.on).toHaveBeenCalledWith('postgres_changes',
       { event: 'UPDATE', schema: 'public', table: 'picks', filter: 'draft_id=eq.7' }, expect.any(Function));
+    expect(sb.channel.on).toHaveBeenCalledWith('postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: 'drafts', filter: 'id=eq.7' }, expect.any(Function));
   });
 
   it('tells users without a team to ask the commissioner', async () => {
@@ -88,21 +90,40 @@ describe('Draft Central', () => {
     expect(screen.getAllByRole('button', { name: 'Draft Bijan Robinson' })[0]).toBeEnabled();
   });
 
-  it('announces picks that arrive over realtime and ignores non-pick updates', async () => {
-    const { server, fetchMock } = draftApi();
+  it('applies realtime picks from the payload and announces only new ones (#31)', async () => {
+    const { fetchMock } = draftApi();
     renderWithSWR(<DraftPage />);
     await ready();
-
     const before = fetchMock.mock.calls.length;
-    await realtimePick(sb, { is_picked: false });
-    expect(fetchMock.mock.calls.length).toBe(before);
 
-    server.made = 2;
-    await realtimePick(sb, { is_picked: true });
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Bob United has made pick #2', {
+    await realtimePick(sb, { ...pickRow(1), is_keeper: true });
+    expect(toast.success).not.toHaveBeenCalled();
+
+    await realtimePick(sb, pickRow(2));
+    expect(toast.success).toHaveBeenCalledWith('Bob United has made pick #2', {
       description: 'Bijan Robinson (ATL) - RB',
       duration: 5000,
-    }));
+    });
+    await waitFor(() => expect(screen.getAllByText('Round 1 Pick 3').length).toBeGreaterThan(0));
+    expect(fetchMock.mock.calls.length).toBe(before);
+  });
+
+  it('reopens a pick deleted on another screen (#31)', async () => {
+    draftApi({ made: 2 });
+    renderWithSWR(<DraftPage />);
+    await ready();
+    expect(screen.getAllByText('Round 1 Pick 3').length).toBeGreaterThan(0);
+
+    await realtimePick(sb, { ...pickRow(2), player_id: null, is_picked: false });
+    await waitFor(() => expect(screen.getAllByText('Round 1 Pick 2').length).toBeGreaterThan(0));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('ignores a draft update before the draft has loaded', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
+    renderWithSWR(<DraftPage />);
+    await realtimeDraft(sb, { status: 'completed' });
+    expect(document.querySelector('.animate-spin')).toBeInTheDocument();
   });
 
   it('catches up on picks missed while the tab was hidden', async () => {
@@ -137,7 +158,7 @@ describe('Draft Central', () => {
 
     subscriptionStatus(sb, 'SUBSCRIBED');
     subscriptionStatus(sb, 'CHANNEL_ERROR');
-    expect(console.error).toHaveBeenCalledWith('Error subscribing to picks updates');
+    expect(console.error).toHaveBeenCalledWith('Error subscribing to draft updates:', 'CHANNEL_ERROR');
 
     unmount();
     expect(sb.client.removeChannel).toHaveBeenCalled();
@@ -145,7 +166,7 @@ describe('Draft Central', () => {
 
   it('queues players, drops drafted ones from the queue, and selects from it', async () => {
     const user = userEvent.setup();
-    const { server } = draftApi();
+    draftApi();
     renderWithSWR(<DraftPage />);
     await ready();
 
@@ -160,8 +181,7 @@ describe('Draft Central', () => {
     await screen.findAllByTitle('Move down in queue');
     await user.click(screen.getAllByTitle('Move down in queue')[0]);
 
-    server.made = 2;
-    await realtimePick(sb, { is_picked: true });
+    await realtimePick(sb, pickRow(2));
     await waitFor(() => expect(screen.getAllByText('(1)').length).toBeGreaterThan(0));
 
     await user.click(screen.getAllByRole('button', { name: /Clear Queue/ })[0]);

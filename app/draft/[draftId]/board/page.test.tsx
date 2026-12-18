@@ -3,7 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
 import DraftBoardPage from './page';
-import { draftApi, postBodies, quiet, realtimePick } from '../test-helpers';
+import { draftApi, pickRow, postBodies, quiet, realtimePick } from '../test-helpers';
 import { draft } from '@/test/fixtures';
 import { navigation } from '@/test/next';
 import { mockBrowserSupabase, renderWithSWR, setMobile } from '@/test/ui';
@@ -182,13 +182,15 @@ describe('Draft Board', () => {
     renderWithSWR(<DraftBoardPage />);
     await ready();
 
-    await realtimePick(sb, { is_picked: false });
-    server.made = 2;
-    await realtimePick(sb, { is_picked: true });
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Bob United drafted Bijan Robinson', {
+    await realtimePick(sb, { ...pickRow(1), is_keeper: true });
+    await realtimePick(sb, pickRow(2));
+    expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(toast.success).toHaveBeenCalledWith('Bob United drafted Bijan Robinson', {
       description: 'ATL - RB',
       duration: 5000,
-    }));
+    });
+
+    server.made = 2;
 
     server.made = 3;
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
@@ -198,6 +200,17 @@ describe('Draft Board', () => {
     Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
     act(() => { document.dispatchEvent(new Event('visibilitychange')); });
     act(() => { window.dispatchEvent(new Event('focus')); });
+  });
+
+  it('clears a pick deleted on another screen (#31)', async () => {
+    draftApi({ made: 2 });
+    renderWithSWR(<DraftBoardPage />);
+    await ready();
+    expect(screen.getByText('Bijan Robinson')).toBeInTheDocument();
+
+    await realtimePick(sb, { ...pickRow(2), player_id: null, is_picked: false });
+    await waitFor(() => expect(screen.queryByText('Bijan Robinson')).not.toBeInTheDocument());
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it('logs a failed refresh and unsubscribes on unmount', async () => {
