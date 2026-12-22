@@ -3,8 +3,8 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
 import KioskPage from './page';
-import { draftApi, postBodies, quiet, realtimePick, subscriptionStatus } from '../test-helpers';
-import { draft, picks } from '@/test/fixtures';
+import { draftApi, pickRow, postBodies, quiet, realtimeDraft, realtimePick, subscriptionStatus } from '../test-helpers';
+import { draft } from '@/test/fixtures';
 import { navigation } from '@/test/next';
 import { mockBrowserSupabase, renderWithSWR } from '@/test/ui';
 import type { SupabaseMock } from '@/test/supabase';
@@ -101,28 +101,31 @@ describe('Kiosk', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('That player has already been drafted.'));
   });
 
-  it('announces realtime picks using the joined pick row', async () => {
-    const { server } = draftApi();
+  it('applies realtime picks from the payload without refetching (#31)', async () => {
+    const { fetchMock } = draftApi();
     renderWithSWR(<KioskPage />);
     await ready();
+    const before = fetchMock.mock.calls.length;
 
-    await realtimePick(sb, { is_picked: false });
-    server.made = 2;
-    await realtimePick(sb, { id: 102, is_picked: true });
+    await realtimePick(sb, { ...pickRow(1), is_keeper: true });
+    await realtimePick(sb, pickRow(2));
 
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Bob United has made pick #2', {
+    expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(toast.success).toHaveBeenCalledWith('Bob United has made pick #2', {
       description: 'Bijan Robinson (ATL) - RB',
       duration: 5000,
-    }));
+    });
+    await waitFor(() => expect(screen.getByText('Pick 3 of 6')).toBeInTheDocument());
+    expect(fetchMock.mock.calls.length).toBe(before);
   });
 
-  it('falls back to the raw realtime row when the refetch lacks it', async () => {
+  it('announces a made pick it has not loaded yet', async () => {
     draftApi();
     renderWithSWR(<KioskPage />);
     await ready();
 
-    await realtimePick(sb, { ...picks(1)[0], id: 999, player: null, team: null });
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Alice FC has made pick #1', expect.anything()));
+    await realtimePick(sb, { ...pickRow(1), id: 999 });
+    expect(toast.success).toHaveBeenCalledWith('Alice FC has made pick #1', expect.anything());
   });
 
   it('logs subscription status and unsubscribes on unmount', async () => {
@@ -132,7 +135,7 @@ describe('Kiosk', () => {
 
     subscriptionStatus(sb, 'SUBSCRIBED');
     subscriptionStatus(sb, 'CHANNEL_ERROR');
-    expect(console.error).toHaveBeenCalledWith('Error subscribing to picks updates:', 'CHANNEL_ERROR');
+    expect(console.error).toHaveBeenCalledWith('Error subscribing to draft updates:', 'CHANNEL_ERROR');
 
     unmount();
     expect(sb.client.removeChannel).toHaveBeenCalled();
@@ -163,13 +166,13 @@ describe('Kiosk', () => {
   });
 
   it('heads to the board when another screen makes the final pick', async () => {
-    const { server } = draftApi({ made: 5 });
+    draftApi({ made: 5 });
     renderWithSWR(<KioskPage />);
     await screen.findByText(/draft summary/);
 
-    server.made = 6;
-    server.draftOverrides = { status: 'completed', current_pick: 7 };
-    await realtimePick(sb, { id: 106, is_picked: true });
+    // submit_draft_pick fills the pick and completes the draft; both rows arrive over Realtime.
+    await realtimePick(sb, pickRow(6));
+    await realtimeDraft(sb, { status: 'completed', current_pick: 7 });
 
     expect(await screen.findByText('Draft Completed')).toBeInTheDocument();
     await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith('/draft/7/board'));
